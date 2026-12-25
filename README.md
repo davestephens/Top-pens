@@ -1,6 +1,6 @@
 # Top Pens
 
-A penalty shootout for phones and computers. One gesture does everything: press to start the run-up, watch the keeper, flick where you want it.
+A penalty shootout for phones and computers. Swipe to shoot, tap to save, beat four teams to win the cup.
 
 ## Play it locally
 
@@ -12,35 +12,33 @@ Then open http://localhost:8000. There is no build step and no backend. Everythi
 
 ## How it plays
 
-**Shooting.** Press to start the run-up, then flick at the goal. Where the flick ends is where the ball goes, its speed is the power and a bent flick bends the ball. Keepers read what you show them, so an early flick gives them time. Flick in the last 0.13 seconds before contact and the strike is perfect.
+There is one game: win the cup. Beat four teams on penalties, each better than the last. Lose and you try the same team again. The first visit opens straight onto your first kick.
 
-**Saving.** Drag to move along your line. Watch the taker's hips and eyes, then flick where you want to dive. Go too early and he will see it.
+**Shooting.** The keeper paces his line. Swipe the ball into the gap he leaves. The ball goes exactly where you let go, a faster swipe hits it harder, and a bent swipe bends it. There is no luck in it: the same swipe is always the same shot. Then he sees it, and dives for it. Whether he gets there depends only on how far it is and how long the ball takes.
 
-**Keyboard.** Space starts the run-up. Hold it for power and release to shoot. Arrows aim, A and D add bend. In goal, Q W E A S D dive to the six zones.
+**Saving.** When their taker strikes it, time slows and a circle shows where the ball is going. Tap it before the ring closes and your keeper gets there.
 
-| Mode | What it is |
-| --- | --- |
-| Cup run | Four shootouts, tougher keepers each round, one perk between rounds |
-| Hot streak | Three lives, targets and a growing multiplier |
-| Daily ten | The same ten penalties for everyone that day |
-| Quick match | Any nation against any other |
-| Training | Every keeper, or a spell in goal |
+After every kick the game says what happened and, if it went wrong, the one thing to change.
+
+**Keyboard.** Arrows aim, hold Space for power and release to shoot. In goal, press the arrow that points at the circle.
 
 ## Code
 
 | File in `dist/src` | Job |
 | --- | --- |
-| `sim.js` | Ball flight, keepers, takers and shootout rules. No rendering, fully repeatable from a seed |
-| `stage.js` | One penalty from run-up to replay: time, cameras, input |
-| `game.js` | Modes, menus and the main loop |
-| `ui.js`, `input.js`, `audio.js` | Screens and captions, the flick, sound |
-| `teams.js` | Nations, kits, squads, roles and perks |
+| `sim.js` | Ball flight, keepers, takers, difficulty and shootout rules. No rendering, fully repeatable from a seed |
+| `stage.js` | One penalty from swipe to replay: time, cameras, input |
+| `game.js` | The cup, menus and the main loop |
+| `ui.js`, `input.js`, `audio.js` | Screens and captions, swipes and what is drawn over the pitch, sound |
+| `teams.js` | Nations, kits and squads |
 | `world.js`, `stadium.js`, `pitch.js`, `net.js`, `post.js` | The picture |
 | `player.js`, `rig.js`, `actors.js` | Characters, inverse kinematics and performance |
 
 ```sh
 npm test
 ```
+
+How good each opponent is comes from one function, `opposition` in `sim.js`. Change the difficulty there.
 
 Add `?q=low`, `medium`, `high` or `ultra` to the address to force a graphics level. Add `?manual` to stop the clock and step it from the console with `__tp.step(frames)`.
 

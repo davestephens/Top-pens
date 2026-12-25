@@ -137,7 +137,7 @@ export class Rig {
   // Centre of the skull.
   skull() { return add(this.pos('head'), qrot(this.world('head'), [0, .085, .02])); }
   // Where a wrist aiming at target should go instead so that the arm passes round the head, not through it.
-  around(s, target, pole, room = .19) {
+  around(s, target, pole, room = .205) {
     const H = this.skull(); let t = target, way = pole; // a few small steps settle it
     for (let k = 0; k < 8; k++) {
       this.arm(s, t, way); const A = this.pos(`upperarm_${s}`), E = this.pos(`lowerarm_${s}`), W = this.pos(`hand_${s}`), tip = add(W, norm(sub(W, E)), .10); let best = 9, at, low;

@@ -15,6 +15,8 @@ export class Sound {
   play(kind, gain = 1, rate = 1) {
     const list = SETS[kind], b = list && this.buf[list[Math.random() * list.length | 0]]; if (!b || !this.ctx || this.muted) return; const s = this.ctx.createBufferSource(), g = this.ctx.createGain(); s.buffer = b; s.playbackRate.value = rate * (.96 + Math.random() * .08); g.gain.value = gain; s.connect(g).connect(kind === 'cheer' || kind === 'groan' ? this.amb : this.out); s.start(); return s;
   }
+  // A low knock under every strike and catch, felt more than heard.
+  thump(gain = 1) { const c = this.ctx; if (!c || this.muted) return; const o = c.createOscillator(), g = c.createGain(), t = c.currentTime; o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(42, t + .13); g.gain.setValueAtTime(.9 * gain, t); g.gain.exponentialRampToValueAtTime(.001, t + .22); o.connect(g).connect(this.out); o.start(t); o.stop(t + .24); }
   // focus 0..1 muffles the stadium; tension raises the crowd and the heartbeat.
   mix({crowd = .5, pressure = 0, heart = 0, focus = 0, heartRate = 1.2}) {
     if (!this.ctx) return; const t = this.ctx.currentTime, L = this.loops; L.crowd?.g.gain.setTargetAtTime(crowd, t, .35); L.pressure?.g.gain.setTargetAtTime(pressure, t, .5); L.heart?.g.gain.setTargetAtTime(heart, t, .12); if (L.heart) L.heart.s.playbackRate.setTargetAtTime(heartRate, t, .3); this.amb.frequency.setTargetAtTime(18000 * Math.pow(.035, focus), t, .07);

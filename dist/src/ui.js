@@ -1,6 +1,4 @@
-// Everything flat: menus, scorebug, captions, coaching. Plain DOM, no framework.
-import {KEEPERS} from './sim.js';
-
+// Everything flat: menus, scorebug, captions, hints. Plain DOM, no framework.
 const $ = (s, r = document) => r.querySelector(s);
 const hex = c => '#' + c.toString(16).padStart(6, '0');
 const store = {get(k, d) { try { return JSON.parse(localStorage.getItem('tp-' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('tp-' + k, JSON.stringify(v)); } catch { /* private mode */ } }};
@@ -15,51 +13,43 @@ export function shirt(k) {
   return `<svg class="shirt" viewBox="0 0 60 60" aria-hidden="true"><clipPath id="${id}"><path d="${body}"/></clipPath><g clip-path="url(#${id})"><rect width="60" height="60" fill="${a}"/><g fill="${b}">${pat}</g></g><path d="M22 3 Q30 9 38 3" fill="none" stroke="${hex(k.trim)}" stroke-width="2.5"/></svg>`;
 }
 
+// Say what happened and, if it went wrong, the one thing to change. s is a stage summary. Returns [word, line, tone].
+export function verdict(s, shooting, them) {
+  const h = s.shot, pace = `${h.kmh} km/h`;
+  if (shooting) {
+    if (s.result === 'goal') { const word = s.corner ? 'Top corner!' : h.power > .85 ? 'Rocket!' : 'Goal!', why = s.touched ? 'He got a hand to it' : s.post ? 'In off the post' : s.gap < .35 ? 'Just past his fingers' : Math.abs(h.curve) > .5 ? 'Bent it round him' : !s.dive || s.dive.t > 90 || s.gap > 1.6 ? 'He got nowhere near it' : 'Right in the gap'; return [word, `${why}. ${pace}`, 'good']; }
+    if (s.result === 'post') return [h.y > 2.2 ? 'Off the bar!' : 'Off the post!', 'So close. Aim a touch further in.', 'bad']; if (s.result === 'miss') return h.y > 2.44 ? ['Over the bar', 'You let go above the goal.', 'bad'] : ['Wide', 'You let go outside the post.', 'bad'];
+    return ['Saved', s.off < 1 ? 'Straight at him. Swipe into the gap.' : s.soft ? 'Too slow. Swipe faster.' : 'He could reach that. Aim nearer the post.', 'bad'];
+  }
+  if (s.result === 'save') return [s.caught ? 'Caught it!' : s.dive?.kind === 'dive' && h.y > 1.5 ? 'What a save!' : 'Saved!', s.dared && !s.dared.late && s.dared.spare < .05 ? 'Only just in time.' : `You kept out ${them}.`, 'good']; if (s.result === 'post') return ['Off the post!', `${them} can’t believe it.`, 'good']; if (s.result === 'miss') return ['Wide!', `${them} has missed.`, 'good'];
+  return ['They score', !s.dared ? 'Tap the circle to dive.' : s.dared.late ? 'Too late. Tap before the ring closes.' : s.dared.close ? 'You got a hand to it.' : 'You dived the wrong way. Tap the circle.', 'bad'];
+}
+
 export class UI {
   constructor() {
-    this.root = $('#ui'); this.screenEl = $('#screen'); this.hud = $('#hud'); this.bug = $('#bug'); this.cap = $('#caption'); this.hint = $('#hint'); this.tag = $('#tag'); this.live = $('#live'); this.stakesEl = $('#stakes'); this.taught = store.get('taught', {shoot: 0, save: 0}); this.touch = matchMedia('(pointer: coarse)').matches;
-    this.screenEl.addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b && !b.disabled && this.pending) { const r = this.pending; if (b.dataset.keep == null) this.pending = null; r.ok(b.dataset.v, b); } });
-    addEventListener('keydown', e => { if (e.key === 'Escape' && this.back && this.pending) { e.preventDefault(); const r = this.pending; this.pending = null; r.ok('back'); } });
+    this.root = $('#ui'); this.screenEl = $('#screen'); this.bug = $('#bug'); this.cap = $('#caption'); this.hint = $('#hint'); this.turn = $('#turn'); this.live = $('#live'); this.taught = {shoot: 0, save: 0, ...store.get('learnt', {})};
+    this.screenEl.addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b && this.pending) { const r = this.pending; this.pending = null; r(b.dataset.v); } });
+    addEventListener('keydown', e => { if (e.key === 'Escape' && this.back && this.pending) { e.preventDefault(); const r = this.pending; this.pending = null; r('back'); } });
   }
   // Show a screen and wait for one of its data-v buttons.
-  ask(html, {cls = '', back = false} = {}) { this.back = back; this.screenEl.className = `screen ${cls}`; this.screenEl.innerHTML = html; this.screenEl.hidden = false; this.screenEl.scrollTop = 0; this.root.dataset.menu = cls.split(' ')[0] || 'on'; const f = $('[autofocus]', this.screenEl); f?.focus({preventScroll: true}); return new Promise((ok, no) => { this.pending = {ok, no}; }); }
+  ask(html, {cls = '', back = false} = {}) { this.back = back; this.screenEl.className = `screen ${cls}`; this.screenEl.innerHTML = html; this.screenEl.hidden = false; this.screenEl.scrollTop = 0; this.root.dataset.menu = cls.split(' ')[0] || 'on'; $('[autofocus]', this.screenEl)?.focus({preventScroll: true}); return new Promise(ok => { this.pending = ok; }); }
   close() { this.screenEl.hidden = true; this.screenEl.innerHTML = ''; delete this.root.dataset.menu; }
-  abort() { const p = this.pending; this.pending = null; p?.no(QUIT); }
   /* ---- match furniture ---- */
-  clear() { this.bug.innerHTML = ''; this.say(); this.hint.textContent = ''; this.tag.hidden = true; this.stakesEl.textContent = ''; }
+  clear() { this.bug.innerHTML = this.turn.innerHTML = ''; this.say(); this.hint.textContent = ''; }
   shootout(a, b, you, them, turn) {
-    const dots = (r, n) => { const show = n > 5 ? r.slice(-4) : r, total = n > 5 ? Math.min(5, show.length + (r.length < n ? 1 : 0)) : 5; let h = ''; for (let i = 0; i < total; i++) h += `<i class="${show[i] == null ? '' : show[i] ? 'in' : 'out'}"></i>`; return h; };
-    const n = Math.max(5, you.length + (turn === 0 ? 1 : 0), them.length + (turn === 1 ? 1 : 0)), g = r => r.filter(Boolean).length;
-    this.bug.innerHTML = `<div class="side ${turn === 0 ? 'on' : ''}" style="--k:${hex(a.k.base)};--j:${hex(a.k.second)}"><span class="dots">${dots(you, n)}</span><b>${a.code}</b><span class="n">${g(you)}</span></div><div class="side away ${turn === 1 ? 'on' : ''}" style="--k:${hex(b.k.base)};--j:${hex(b.k.second)}"><span class="n">${g(them)}</span><b>${b.code}</b><span class="dots">${dots(them, n)}</span></div>`;
-    this.bug.setAttribute('aria-label', `${a.name} ${g(you)}, ${b.name} ${g(them)}`);
+    const n = Math.max(5, you.length + (turn === 0 ? 1 : 0), them.length + (turn === 1 ? 1 : 0)), from = n - 5, g = r => r.filter(Boolean).length;
+    const dots = (r, now) => Array.from({length: 5}, (_, i) => { const v = r[from + i]; return `<i class="${v == null ? now && from + i === r.length ? 'next' : '' : v ? 'in' : 'out'}"></i>`; }).join('');
+    this.bug.innerHTML = `<div class="side ${turn === 0 ? 'on' : ''}" style="--k:${hex(a.k.base)}"><b>YOU</b><span class="dots">${dots(you, turn === 0)}</span><span class="n">${g(you)}</span></div><div class="side away ${turn === 1 ? 'on' : ''}" style="--k:${hex(b.k.base)}"><span class="n">${g(them)}</span><span class="dots">${dots(them, turn === 1)}</span><b>${b.code}</b></div>`;
+    this.bug.setAttribute('aria-label', `You ${g(you)}, ${b.name} ${g(them)}`);
   }
-  arcade({score, lives, max, mult, left}) { this.bug.innerHTML = `<div class="tally"><span class="big">${score.toLocaleString()}</span>${mult > 1 ? `<span class="mult">×${mult}</span>` : ''}${lives != null ? `<span class="lives" aria-label="${lives} lives">${'<i class="on"></i>'.repeat(lives)}${'<i></i>'.repeat(Math.max(0, max - lives))}</span>` : ''}${left ? `<span class="left">${left}</span>` : ''}</div>`; }
-  toast(text) { const t = $('#toast'); t.textContent = text; t.classList.remove('show'); void t.offsetWidth; t.classList.add('show'); }
-  pop(n) { const p = $('#pop'); p.textContent = `+${n.toLocaleString()}`; p.classList.remove('show'); void p.offsetWidth; p.classList.add('show'); }
-  stakes(text) { this.stakesEl.textContent = text || ''; }
-  say(word = '', line = '', tone = '') { this.cap.className = `caption ${tone}`; this.cap.innerHTML = word ? `<strong>${word}</strong>${line ? `<span>${line}</span>` : ''}` : ''; if (word) { void this.cap.offsetWidth; this.cap.classList.add('show'); this.live.textContent = `${word}. ${line}`; } }
+  say(word = '', line = '', tone = '') { this.cap.className = `caption ${tone}`; this.cap.innerHTML = word ? `<strong>${word}</strong>${line ? `<span>${line}</span>` : ''}` : ''; if (word) { void this.cap.offsetWidth; this.cap.classList.add('show'); this.live.textContent = `${word} ${line}`; } }
+  hush() { this.hint.classList.remove('show'); }
   // Called by the stage at each beat of a penalty.
   stage(st, beat) {
-    const o = st.o, shoot = st.shooting, k = shoot ? 'shoot' : 'save', new_ = this.taught[k] < 4; this.root.dataset.beat = beat; this.root.dataset.side = k; const say = t => { this.hint.textContent = t; this.hint.classList.toggle('show', !!t); };
-    if (beat === 'ready') { this.say(); this.tag.hidden = !o.tag; this.tag.innerHTML = o.tag ?? ''; this.stakes(o.stakes?.text); say(shoot ? this.touch ? 'Press anywhere to start the run-up' : 'Click to start the run-up' : new_ ? 'Drag to edge along your line. Wait for the kick.' : ''); }
-    if (beat === 'run') { say(new_ || o.coach ? shoot ? 'Watch the keeper. Flick at the goal as the ring closes.' : 'Watch his body, then flick where you want to dive.' : ''); }
-    if (beat === 'kick') { say(''); this.stakes(''); if (shoot && st.pen.shot.perfect) this.say('', '', ''); }
-    if (beat === 'result') { this.taught[k]++; store.set('taught', this.taught); this.tag.hidden = true; const [w, l, t] = this.verdict(st, st.summary()); this.say(w, l, t); say(''); }
-    if (beat === 'celebrate') { const g = st.pen.result === 'goal'; this.say(); this.tag.hidden = false; this.tag.innerHTML = `<b>${(g ? st.o.striker : st.o.keeper).short}</b> ${(g ? st.o.striker : st.o.keeper).from ?? ''}`; }
-    if (beat === 'replay') { this.say(); this.root.dataset.replay = 1; say(this.touch ? 'Tap to skip' : 'Click to skip'); }
-    if (beat === 'end') { delete this.root.dataset.replay; say(''); this.say(); }
-  }
-  // Say what happened, and if it went wrong, why. This is how players get better.
-  verdict(st, s) {
-    const h = s.shot, k = st.o.keeper.short, taker = st.o.striker.short, lead = h.lead.toFixed(2), kind = {ROCKET: 'Rocket', KNUCKLEBALL: 'Knuckleball', DRIVEN: 'Driven', CURLER: 'Curler', PLACED: 'Placed', PANENKA: 'Panenka', SCUFFED: 'Scuffed'}[h.name];
-    if (st.shooting) {
-      if (h.scuffed) return [s.result === 'goal' ? 'Scuffed in' : 'Scuffed', 'You need to flick before he reaches the ball.', s.result === 'goal' ? 'good' : 'bad'];
-      if (s.result === 'goal') { const top = s.corner && h.y > 1.75, w = s.target ? 'Bullseye' : h.name === 'PANENKA' ? 'Panenka!' : top ? 'Top corner' : 'Goal'; const why = s.touched ? 'Through his hands' : s.sent ? 'Wrong way' : !s.dive ? 'He never moved' : s.post ? 'In off the woodwork' : h.perfect ? 'Perfect strike' : 'Beaten'; return [w, `${kind} · ${h.kmh} km/h · ${why}`, h.perfect ? 'good perfect' : 'good']; }
-      if (s.result === 'post') return ['Off the woodwork', 'Inches away.', 'bad']; if (s.result === 'miss') return [h.y > 2.44 ? 'Over the bar' : 'Wide', h.power > .86 ? 'Too much on it. Flick a little slower for control.' : 'Aim just inside the frame.', 'bad'];
-      const right = s.dive && Math.sign(h.x) === s.dive.dir; return ['Saved', h.lead > .32 && right ? `You flicked ${lead}s early and ${k} read it. Wait longer.` : Math.abs(h.x) < 1 ? `${k} stood his ground.` : h.power < .4 ? 'Not enough pace on it.' : `${k} went the right way. Aim closer to the corner.`, 'bad'];
-    }
-    if (s.result === 'save') return [s.dive?.kind === 'dive' && h.y > 1.6 ? 'What a save' : 'Saved', `${kind} from ${taker} · ${h.kmh} km/h`, 'good']; if (s.result === 'post') return ['Off the woodwork', `${taker} can’t believe it.`, 'good']; if (s.result === 'miss') return [h.y > 2.44 ? 'Over the bar' : 'Wide', `${taker} has missed.`, 'good'];
-    const c = s.commit; return ['Goal', !s.dive ? 'Flick to dive as he strikes it.' : s.dive.dir !== Math.sign(h.x) && Math.abs(h.x) > .9 ? c < -.05 ? 'You went early and he saw it. Hold your nerve.' : 'He sent you the wrong way.' : c > .22 ? `Right side, ${c.toFixed(2)}s after the kick. Go sooner.` : 'Right idea, just out of reach.', 'bad'];
+    const o = st.o, shoot = st.shooting, k = shoot ? 'shoot' : 'save', say = t => { this.hint.textContent = t; this.hint.classList.toggle('show', !!t); }; this.root.dataset.beat = beat; this.root.dataset.side = k;
+    if (beat === 'ready') { this.say(); const risk = o.stakes?.text; this.turn.innerHTML = `<strong>${shoot ? 'Your kick' : 'You’re in goal'}</strong>${risk ? `<b>${risk}</b>` : ''}`; this.turn.classList.remove('show'); void this.turn.offsetWidth; this.turn.classList.add('show'); this.live.textContent = this.turn.textContent; say(o.teach ? shoot ? 'Swipe the ball into the gap. Faster is harder to stop.' : 'Get ready to tap where the ball is going' : ''); }
+    if (beat === 'run' && shoot) say(''); if (beat === 'kick') { this.turn.classList.remove('show'); say(!shoot && o.teach ? 'Tap the circle!' : ''); }
+    if (beat === 'result') { const s = st.summary(); if (shoot ? s.mine : s.dared) { this.taught[k]++; store.set('learnt', this.taught); } const V = verdict(s, shoot, o.striker.short); this.root.dataset.tone = V[2]; this.say(...V); say(''); }
+    if (beat === 'celebrate') this.say(); if (beat === 'replay') { this.root.dataset.replay = 1; say('Replay. Tap to skip'); } if (beat === 'end') { delete this.root.dataset.replay; this.turn.classList.remove('show'); say(''); this.say(); }
   }
 }
-export const keeperLine = (type, who) => `<b>${who ?? KEEPERS[type].name}</b> <em>${KEEPERS[type].title}</em><p>${KEEPERS[type].note}</p>`;

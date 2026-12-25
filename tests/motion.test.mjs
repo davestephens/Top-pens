@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
 import {Motion, add, dot, len, norm, qinv, qmul, qrot, scale, sub} from '../dist/src/rig.js';
-import {Keeper, KICKS, Striker} from '../dist/src/actors.js';
-import {KEEPERS, Penalty, newKeeper, planKeeper, planTaker, rng} from '../dist/src/sim.js';
+import {Keeper, Striker} from '../dist/src/actors.js';
+import {Penalty, newKeeper, opposition, rng} from '../dist/src/sim.js';
+import {TAKERS} from '../dist/src/teams.js';
 
 const TYPES = {uint8: Uint8Array, int8: Int8Array, uint16: Uint16Array, int16: Int16Array, uint32: Uint32Array, float32: Float32Array};
 function pack(path) { const raw = gunzipSync(readFileSync(new URL(`../dist/assets/${path}`, import.meta.url))), buffer = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length), n = new DataView(buffer).getUint32(0, true); return {head: JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, n))), array: r => new TYPES[r.t](buffer, 4 + n + r.o, r.n)}; }
@@ -30,13 +31,13 @@ function measure(actor, seen, dt, where) {
   for (const p of r.wp) assert.ok(p.every(Number.isFinite), `${where}: lost a joint`);
 }
 function run({mode, body, clip = 'kick_power', end = 'slide', goal, seed = 1, target}) {
-  const rand = rng(seed), T = KEEPERS.gambler, k = newKeeper({size: T.size}), dt = 1 / 60, seen = {}, S = new Striker(model(body ?? 'f1'), motion), K = new Keeper(model('k1'), motion);
-  const pen = mode === 'shoot' ? new Penalty({mode, runup: 2, keeper: k, plan: planKeeper('gambler', {level: 0, rand}), rand}) : new Penalty({mode, runup: 2, keeper: k, taker: planTaker({level: 0, rand}), rand, mods: {gloves: .32}});
-  S.begin(clip, end); K.begin(k); let after = 0; const both = {S: {}, K: {}};
+  const rand = rng(seed), foe = opposition(.4), shoot = mode === 'shoot', k = newKeeper({size: foe.size, spring: shoot ? foe.spring : 1.6, x: shoot ? foe.roam : 0}), dt = 1 / 60, seen = {}, S = new Striker(model(body ?? 'f1'), motion), K = new Keeper(model('k1'), motion), runup = shoot ? .7 : 1.6;
+  const pen = new Penalty({mode, runup, keeper: k, foe, rand}), from = 1.5 + seed * .13;
+  S.begin(clip, end, runup); K.begin(k); let after = 0; const both = {S: {}, K: {}};
   for (let i = 0; i < 60 * 14 && after < 6; i++) {
     for (let j = 0; j < 4; j++) {
-      if (mode === 'shoot' && !pen.flick && pen.toContact < .1) pen.strike(goal ? {x: -(pen.plan.guess || 1) * 2.6, y: .6, power: .6, curve: 0} : {x: 2, y: 3.9, power: .7, curve: 0});
-      if (mode === 'save' && pen.shot && !k.dive && target !== null) pen.save(target ?? [pen.shot.x, pen.shot.y]); pen.step(dt / 4);
+      if (pen.waiting && i * dt > from) shoot ? pen.strike(goal ? {x: -(Math.sign(k.x) || 1) * 3.1, y: .6, power: .8, curve: 0} : {x: 2, y: 3.9, power: .7, curve: 0}) : pen.start();
+      if (!shoot && pen.live && !k.dive && target !== null && pen.ball.t > .03) pen.save(...(target ?? [pen.shot.x, pen.shot.y])); pen.step(dt / 4);
     }
     if (pen.result) after += dt; const t = i * dt, tag = `${mode} ${clip} ${end} ${pen.result ?? 'play'} seed ${seed} ${t.toFixed(2)}s`; S.update(pen, dt, t, pen.ball.p); measure(S, both.S, dt, tag); K.update(pen, dt, t, pen.ball.p, false); measure(K, both.K, dt, tag);
   }
@@ -48,11 +49,17 @@ const ALLOWED = {wrist: 60, forearm: 90, elbow: 150, knee: 142, inHead: .06, kne
 function sound(seen) { for (const [k, max] of Object.entries(ALLOWED)) assert.ok(seen[k].v <= max, `${k} reached ${seen[k].v}, more than ${max}: ${seen[k].at}`); }
 
 test('penalty takers move like people through every kick, celebration and miss', () => {
-  const seen = {}; for (const clip of new Set(Object.values(KICKS))) { for (const [end, body] of [['slide', 'f1'], ['leap', 'f2'], ['plane', 'f3']]) { const r = run({mode: 'shoot', clip, end, body, goal: true}); assert.equal(r.result, 'goal'); worst(seen, r.S); } worst(seen, run({mode: 'shoot', clip, goal: false}).S); } sound(seen);
+  const seen = {}; for (const clip of new Set(TAKERS.map(t => t.clip))) { for (const [end, body] of [['slide', 'f1'], ['leap', 'f2'], ['plane', 'f3']]) { const r = run({mode: 'shoot', clip, end, body, goal: true}); assert.equal(r.result, 'goal'); worst(seen, r.S); } worst(seen, run({mode: 'shoot', clip, goal: false}).S); } sound(seen);
 });
 test('goalkeepers move like people whether they save it, miss it or stand still', () => {
   const seen = {}, results = new Set(); for (let seed = 1; seed <= 8; seed++) { const r = run({mode: 'save', seed}); results.add(r.result); worst(seen, r.K); } for (const target of [[3.1, 2], [-3.1, 2], [3.1, .2], [-3.1, .2], [1.2, 1], [-1.2, 1], [0, 1.2], null]) { const r = run({mode: 'save', target, seed: 3}); results.add(r.result); worst(seen, r.K); } assert.ok(results.has('save') && results.has('goal')); sound(seen);
 });
+test('goalkeepers pace their line and dive from anywhere on it', () => { const seen = {}, results = new Set(); for (let seed = 1; seed <= 12; seed++) { const r = run({mode: 'shoot', goal: seed % 3 > 0, seed}); results.add(r.result); worst(seen, r.K); } assert.ok(results.has('goal')); sound(seen); });
 test('the running stride loops without a jump', () => {
   const c = motion.clips.run, a = motion.sample('run', 0, {loop: true}), b = motion.sample('run', c.dur - 1e-3, {loop: true}); for (const k in a.q) assert.ok(2 * Math.acos(Math.min(1, Math.abs(a.q[k].reduce((s, v, i) => s + v * b.q[k][i], 0)))) < .06, k);
+});
+test('replays show the same movement that was played', () => {
+  const S = new Striker(model('f1'), motion), rand = rng(2), pen = new Penalty({keeper: newKeeper(), foe: opposition(0), rand, runup: .7}), W = S.rig, frames = []; S.begin('kick_drive', 'slide', .7); pen.strike({x: 2, y: 1, power: .7}); const knees = [];
+  for (let i = 0; i < 60; i++) { for (let j = 0; j < 4; j++) pen.step(1 / 240); S.update(pen, 1 / 60, i / 60, pen.ball.p); const f = new Float32Array(S.stride); S.save(f, 0); frames.push(f); knees.push([...W.pos('calf_r')]); }
+  for (const i of [5, 30, 42, 55]) { S.load(frames[i], 0, frames[i], 0, 0); assert.ok(len(sub(W.pos('calf_r'), knees[i])) < .001, `frame ${i}`); }
 });

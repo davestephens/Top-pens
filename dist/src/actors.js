@@ -37,12 +37,11 @@ class Actor {
   }
   commit() { this.rig.apply(this.p.bones); }
   save(out, o) { const q = this.rig.q; for (let i = 0; i < q.length; i++) { out[o++] = q[i][0]; out[o++] = q[i][1]; out[o++] = q[i][2]; out[o++] = q[i][3]; } out[o++] = this.rig.root[0]; out[o++] = this.rig.root[1]; out[o++] = this.rig.root[2]; const e = this.p.root; out[o++] = e.position.x; out[o++] = e.position.z; out[o++] = e.rotation.y; return o; }
-  load(A, a, B, b, t) { const q = this.rig.q; for (let i = 0; i < q.length; i++) { q[i] = qnlerp([A[a], A[a + 1], A[a + 2], A[a + 3]], [B[b], B[b + 1], B[b + 2], B[b + 3]], t); a += 4; b += 4; } this.rig.root = [0, 1, 2].map(k => lerp(A[a + k], B[b + k], t)); a += 3; b += 3; const e = this.p.root; e.position.x = lerp(A[a], B[b], t); e.position.z = lerp(A[a + 1], B[b + 1], t); e.rotation.y = B[b + 2]; this.rig.apply(this.p.bones); return a + 3; }
+  load(A, a, B, b, t) { const q = this.rig.q; for (let i = 0; i < q.length; i++) { q[i] = qnlerp([A[a], A[a + 1], A[a + 2], A[a + 3]], [B[b], B[b + 1], B[b + 2], B[b + 3]], t); a += 4; b += 4; } this.rig.root = [0, 1, 2].map(k => lerp(A[a + k], B[b + k], t)); this.rig.fk(this.rig.at.pelvis); a += 3; b += 3; const e = this.p.root; e.position.x = lerp(A[a], B[b], t); e.position.z = lerp(A[a + 1], B[b + 1], t); e.rotation.y = B[b + 2]; this.rig.apply(this.p.bones); return a + 3; }
   get stride() { return this.rig.q.length * 4 + 6; }
 }
 
 /* ---------- the penalty taker ---------- */
-export const KICKS = {ROCKET: 'kick_power', KNUCKLEBALL: 'kick_power', DRIVEN: 'kick_drive', CURLER: 'kick_place', PLACED: 'kick_place', PANENKA: 'kick_place', SCUFFED: 'kick_place'};
 const lift = (p, y) => ({root: [p.root[0], p.root[1] + y, p.root[2]], q: p.q});
 
 export class Striker extends Actor {
@@ -119,14 +118,22 @@ export class Striker extends Actor {
 /* ---------- the goalkeeper ---------- */
 const pts = ['pelvis', 'up', 'l', 'r', 'fl', 'fr'];
 export class Keeper extends Actor {
-  begin(sim) { this.k = sim; this.p.root.position.set(0, 0, 0); this.p.root.rotation.y = 0; this.end = null; this.arms = {l: {}, r: {}}; this.mood = {}; this.eyes = null; this.landed = false; }
+  begin(sim) { this.k = sim; this.p.root.position.set(0, 0, 0); this.p.root.rotation.y = 0; this.end = null; this.arms = {l: {}, r: {}}; this.mood = {}; this.eyes = null; this.landed = false; this.feet = null; this.wave = 0; }
+  // Side-steps along the line: each boot stays planted until the body has moved on, then the nearer one goes first.
+  #shuffle(B, vx, dt) {
+    const F = this.feet ??= {l: {x: B.fl[0], t: 1}, r: {x: B.fr[0], t: 1}}, want = {l: B.fl[0], r: B.fr[0]}, lead = vx > 0 ? 'l' : 'r';
+    for (const n of [lead, lead === 'l' ? 'r' : 'l']) { const f = F[n], o = F[n === 'l' ? 'r' : 'l']; if (f.t >= 1 && o.t >= .75 && Math.abs(want[n] - f.x) > .13) { f.from = f.x; f.t = 0; } if (f.t < 1) { f.t = Math.min(1, f.t + dt / .17); f.x = lerp(f.from, want[n] + clamp(vx * .09, -.2, .2), smooth(f.t)); } }
+    B.fl[0] = F.l.x; B.fr[0] = F.r.x; for (const [n, p] of [['l', B.fl], ['r', B.fr]]) if (F[n].t < 1) p[1] += Math.sin(Math.PI * F[n].t) * .075;
+  }
   update(pen, dt, time, ball, yours) {
     const k = this.k, r = this.rig, tc = pen.toContact, res = pen.result; let B = keeperBody(k, pen.t); const D = B.dive, s = k.size; let feet = 0, spread = .7, curl = .22, face = {grit: D ? 1 : .35}, act = null, eyes = ball;
     if (!D) {
       // On his toes: a light bounce that settles into a split-step as the ball is struck.
       const set = smooth((.40 - Math.abs(tc - .05)) / .3), hz = 1.9, b = Math.abs(Math.sin(time * Math.PI * hz)), wide = lerp(1, 1.18, set); B.pelvis[1] += b * .035 * (1 - set) - .06 * set; feet = b * .03 * (1 - set); B.fl[0] = k.x + (B.fl[0] - k.x) * wide; B.fr[0] = k.x + (B.fr[0] - k.x) * wide; B.fl[1] += feet; B.fr[1] += feet * (Math.sin(time * 1.3) > 0 ? 1 : .2);
-      const show = smooth((tc - .75) / .4) * smooth((Math.sin(time * 1.15 + k.x) - .1) / .4); if (show > 0) { const w = Math.sin(time * 7) * .12; B.l = mix3(B.l, [k.x + .74, 1.72 + w, k.z + .12], show); B.r = mix3(B.r, [k.x - .74, 1.72 - w, k.z + .12], show); }
+      this.#shuffle(B, k.vx, dt); // Making himself big while he stands still.
+      const big = (pen.waiting || tc > .9) && Math.abs(k.vx) < .3 && Math.sin(time * 1.15 + k.x) > .1, show = this.wave = lerp(this.wave, big ? 1 : 0, 1 - Math.exp(-dt * (big ? 6 : 11))); if (show > .01) { const w = Math.sin(time * 7) * .12; B.l = mix3(B.l, [k.x + .74, 1.72 + w, k.z + .12], show); B.r = mix3(B.r, [k.x - .74, 1.72 - w, k.z + .12], show); }
     }
+    else if (this.feet && B.tau < .16) { const w = 1 - smooth(B.tau / .16), n = keeperBody({...k, dive: null}, pen.t); B.fl[0] += (this.feet.l.x - n.fl[0]) * w; B.fr[0] += (this.feet.r.x - n.fr[0]) * w; }
     if (res && D && B.after > 0 || (res && !D)) {
       const u = pen.t - Math.max(pen.resultAt, D ? D.t + D.time + .35 : 0), good = res !== 'goal'; const x = B.pelvis[0];
       const up = {pelvis: [x, .93 * s, k.z + .1], up: [0, 1, .04], l: [x + .42, 1.88 * s, k.z + .22], r: [x - .42, 1.88 * s, k.z + .22], fl: [x + .24, .09, k.z + .05], fr: [x - .24, .09, k.z + .05]}, kneel = {pelvis: [x, .50 * s, k.z], up: norm([0, 1, .35]), l: [x + .30, .62, k.z + .35], r: [x - .30, .62, k.z + .35], fl: [x + .16, .09, k.z + .22], fr: [x - .20, .10, k.z - .42]};

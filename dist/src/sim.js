@@ -1,4 +1,4 @@
-// The rules of the world: ball flight, woodwork, net, goalkeeper body and the two AIs.
+// The rules of the world: ball flight, woodwork, net, the goalkeeper's body and how hard each opponent is.
 // Pure and deterministic (no rendering, no wall clock), so replays are exact and tests run headless.
 // Metres and seconds. The goal line is z = 0, the pitch is z > 0, x points right as the taker sees it.
 import {add, sub, scale, dot, cross, len, norm, mix3} from './rig.js';
@@ -7,38 +7,38 @@ export const GOAL = {w: 7.32, h: 2.44, post: .06, depth: 2.0, topDepth: .9}, SPO
 const HALF = GOAL.w / 2, G = 9.81, DRAG = .0105, MAGNUS = .0052;
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = (a, b, t) => a + (b - a) * t, smooth = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 export function rng(seed) { let s = (seed >>> 0) || 1; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
-export const gauss = r => Math.sqrt(-2 * Math.log(Math.max(1e-9, r()))) * Math.cos(2 * Math.PI * r());
 
 /* ---------- ball ---------- */
-export const newBall = () => ({p: [0, R, SPOT], v: [0, 0, 0], w: [0, 0, 0], knuckle: 0, phase: 0, t: 0, live: false, held: null, events: []});
+export const newBall = () => ({p: [0, R, SPOT], v: [0, 0, 0], w: [0, 0, 0], t: 0, live: false, held: null, events: []});
 
 function air(b, dt) {
   const s = len(b.v), m = cross(b.w, b.v);
-  let a = [-DRAG * s * b.v[0] + MAGNUS * m[0], -DRAG * s * b.v[1] + MAGNUS * m[1] - G, -DRAG * s * b.v[2] + MAGNUS * m[2]];
-  if (b.knuckle) { const k = b.knuckle * smooth(b.t / .15); a[0] += k * Math.sin(b.t * 13 + b.phase); a[1] += k * .55 * Math.cos(b.t * 11 + b.phase * 1.7); }
+  const a = [-DRAG * s * b.v[0] + MAGNUS * m[0], -DRAG * s * b.v[1] + MAGNUS * m[1] - G, -DRAG * s * b.v[2] + MAGNUS * m[2]];
   b.v = add(b.v, a, dt); b.p = add(b.p, b.v, dt); b.t += dt;
 }
 
 // Find the launch velocity that sends the ball through (x, y) on the goal line, given pace and spin.
-export function solveShot({x, y, speed, spin = 0, dip = 0, knuckle = 0, phase = 0}) {
+export function solveShot({x, y, speed, spin = 0, dip = 0}) {
   const w = [dip, spin, 0]; let ax = x, ay = y + .5 * G * (SPOT / speed) ** 2, travel = 0, v;
   for (let i = 0; i < 9; i++) {
     v = scale(norm([ax, ay - R, -SPOT]), speed);
-    const b = {p: [0, R, SPOT], v: [...v], w, knuckle, phase, t: 0}; let last = b.p;
+    const b = {p: [0, R, SPOT], v: [...v], w, t: 0}; let last = b.p;
     while (b.p[2] > 0 && b.t < 3) { last = b.p; air(b, STEP); }
     const u = last[2] / (last[2] - b.p[2] || 1), hx = lerp(last[0], b.p[0], u), hy = lerp(last[1], b.p[1], u);
     travel = b.t; ax += x - hx; ay += y - hy; if (Math.hypot(x - hx, y - hy) < .003) break;
   }
-  return {v, w, knuckle, phase, travel, x, y, speed};
+  return {v, w, travel, x, y, speed};
 }
-export function launch(b, s) { Object.assign(b, {p: [0, R, SPOT], v: [...s.v], w: [...s.w], knuckle: s.knuckle, phase: s.phase, t: 0, live: true, held: null, events: []}); }
+// Points along the way to goal, for drawing the shot before it is hit.
+export function flightPath(s, n = 24) { const b = {p: [0, R, SPOT], v: [...s.v], w: s.w, t: 0}, out = [[...b.p]], gap = s.travel / n; while (b.p[2] > 0 && b.t < 3) { air(b, STEP); if (b.t >= gap * out.length) out.push([...b.p]); } out.push([s.x, s.y, 0]); return out; }
+export function launch(b, s) { Object.assign(b, {p: [0, R, SPOT], v: [...s.v], w: [...s.w], t: 0, live: true, held: null, events: []}); }
 
 function closest(a, b, p) { const d = sub(b, a), t = clamp(dot(sub(p, a), d) / (dot(d, d) || 1), 0, 1); return add(a, d, t); }
 // Bounce the ball off a capsule. Returns the closing speed, or 0 without contact.
 function hit(b, a, c, r, bounce, grip, vel = [0, 0, 0]) {
   const q = closest(a, c, b.p), n = sub(b.p, q), d = len(n); if (d >= r + R || d < 1e-6) return 0;
   const u = scale(n, 1 / d), rel = sub(b.v, vel), vn = dot(rel, u); b.p = add(q, u, r + R + .001); if (vn >= 0) return 0;
-  const tangent = sub(rel, scale(u, vn)); b.v = add(vel, add(scale(tangent, 1 - grip), u, -vn * bounce)); b.w = scale(b.w, .4); b.knuckle = 0; return -vn;
+  const tangent = sub(rel, scale(u, vn)); b.v = add(vel, add(scale(tangent, 1 - grip), u, -vn * bounce)); b.w = scale(b.w, .4); return -vn;
 }
 
 const POSTS = [[[-HALF - GOAL.post, 0, 0], [-HALF - GOAL.post, GOAL.h + GOAL.post, 0]], [[HALF + GOAL.post, 0, 0], [HALF + GOAL.post, GOAL.h + GOAL.post, 0]], [[-HALF - GOAL.post, GOAL.h + GOAL.post, 0], [HALF + GOAL.post, GOAL.h + GOAL.post, 0]]];
@@ -51,7 +51,7 @@ export function stepBall(b, dt, keeper) {
   if (b.p[1] < R) {
     const vy = b.v[1]; b.p[1] = R;
     if (vy < -.5) { b.v[1] = -vy * .58; b.v[0] *= .90; b.v[2] *= .90; if (vy < -1.5) say('bounce', {speed: -vy}); } else { b.v[1] = 0; const f = Math.exp(-.55 * dt); b.v[0] *= f; b.v[2] *= f; }
-    b.w = scale(b.w, vy < -.5 ? .7 : 1); b.knuckle = 0;
+    b.w = scale(b.w, vy < -.5 ? .7 : 1);
   }
   if (Math.abs(b.p[2]) < .5) for (const [i, [p, q]] of POSTS.entries()) { const s = hit(b, p, q, GOAL.post, .72, .12); if (s > .6) say('post', {speed: s, bar: i === 2}); }
   if (keeper && b.p[2] < 2.6 && b.p[2] > -1.2) touchKeeper(b, keeper, say);
@@ -82,15 +82,22 @@ export function adjust(k, shot, reach, dt) {
 export const KEEPER_Z = .32;
 export const newKeeper = (o = {}) => ({x: 0, z: KEEPER_Z, vx: 0, size: 1, spring: 1, shift: 0, crouch: .35, dive: null, touched: false, held: false, ...o});
 
+// How long it takes him to get his gloves to a point: a push off, then flight.
+export function diveTime(k, x, y) {
+  const far = Math.abs(x - k.x), lateral = Math.max(0, far - .5), lift = Math.max(0, y - 1.55);
+  return far < .62 ? .20 + .09 * Math.max(Math.abs(y - 1.1), far) / k.spring : Math.max(.32, .215 + (lateral * .116 + lift * .07 + Math.max(0, .5 - y) * .05) / k.spring);
+}
 // Commit to a save. target is where the gloves should be on the goal plane.
 export function commit(k, t, target) {
   if (k.dive) return false;
   const x = clamp(target[0], -HALF - .1, HALF + .1), y = clamp(target[1], .1, 2.62), d = x - k.x, far = Math.abs(d);
   const kind = far < .62 ? (y > 1.75 ? 'jump' : y < .55 ? 'drop' : 'block') : 'dive';
-  const lateral = Math.max(0, far - .5), lift = Math.max(0, y - 1.55);
-  const time = kind === 'dive' ? .215 + (lateral * .116 + lift * .07 + Math.max(0, .5 - y) * .05) / k.spring : .20 + .09 * Math.max(Math.abs(y - 1.1), far) / k.spring;
+  const time = diveTime(k, x, y);
   k.dive = {t, x, y, kind, dir: Math.sign(d) || 1, far, time, x0: k.x, ax: x, ay: y}; return true;
 }
+
+// Time a dive so the gloves arrive with the ball: stretch the flight a little, then hold the push-off back.
+function meet(k, left) { const d = k.dive, spare = left - d.time; if (spare <= 0) return; const more = Math.min(spare, d.time * .3); d.time += more; d.t += spare - more; }
 
 // Where the whole body is at time t. The renderer poses the skeleton to these same points,
 // so what you see touching the ball is what touched the ball.
@@ -164,114 +171,75 @@ function touchKeeper(b, k, say) {
   }
 }
 
-/* ---------- turning a flick into a shot ---------- */
-export const PERFECT = .13; // seconds before contact
-// flick: {x, y} landing point on the goal plane, power 0..1, curve -1..1, lead = seconds before contact it was released.
-export function makeShot(flick, {pressure = 0, rand = Math.random, steady = 1, pace = 1} = {}) {
-  const p = clamp(flick.power, 0, 1), late = flick.lead <= PERFECT, perfect = late && !flick.rushed;
-  const over = Math.max(0, p - .86) / .14, chip = p < .20 && flick.y > .8;
-  let sigma = (.045 + .05 * p + .30 * over * over + .10 * pressure) / steady; if (perfect) sigma *= .45;
-  const x = flick.x + gauss(rand) * sigma, y = Math.max(.11, flick.y + gauss(rand) * sigma * .7 + (over > 0 ? over * over * (perfect ? .10 : .34) * (.5 + rand()) : 0));
-  const straight = Math.abs(flick.curve) < .10, knuckle = perfect && straight && p > .72 ? 9 : 0;
-  const speed = (chip ? lerp(12.4, 13.6, p / .2) : lerp(14.5, 33.5, Math.pow(p, .9))) * (perfect ? 1.05 : 1) * pace;
-  const spin = clamp(flick.curve, -1, 1) * lerp(70, 52, p);
-  const s = solveShot({x, y, speed, spin, dip: chip ? 0 : p > .5 ? -14 * p : 0, knuckle, phase: rand() * 6.28});
-  const name = chip ? 'PANENKA' : knuckle ? 'KNUCKLEBALL' : Math.abs(flick.curve) > .45 ? 'CURLER' : p > .86 ? 'ROCKET' : p < .42 ? 'PLACED' : 'DRIVEN';
-  return {...s, aimX: flick.x, aimY: flick.y, power: p, curve: flick.curve, lead: flick.lead, perfect, chip, name, kmh: Math.round(speed * 3.6)};
-}
-// The taker never got a flick away: a nervous, scuffed effort.
-export const scuff = rand => ({...solveShot({x: (rand() - .5) * 1.6, y: .15, speed: 13}), aimX: 0, aimY: .2, power: .1, curve: 0, lead: 0, perfect: false, name: 'SCUFFED', kmh: 47, scuffed: true});
-
-/* ---------- the goalkeepers ---------- */
-// early: when he commits relative to contact (negative is before). read: how well he sees a shot you give away.
-// feint: how often the first lean lies. wait: chance he stands up and reacts. spring and size are physical.
-export const KEEPERS = {
-  rookie:   {name: 'Tomas Vell',      title: 'The Rookie',    note: 'Goes early and guesses. Watch him and go the other way.', body: 'k1', early: -0.26, read: 0.35, adapt: 0.3, tell: 1, feint: .05, wait: .05, spring: .92, size: .97, hands: .9},
-  gambler:  {name: 'Remy Castellane', title: 'The Gambler',   note: 'Picks a side and flies. He leaves the middle wide open.', body: 'k1', early: -0.24, read: 0.4, adapt: 0.42, tell: 0.8, feint: .20, wait: 0, spring: 1.08, size: 1, hands: 1},
-  statue:   {name: 'Bjarne Holt',     title: 'The Statue',    note: 'Never guesses. Find a corner with pace.', body: 'k1', early: 0.1, read: 0.45, adapt: 0.35, tell: 1, feint: .05, wait: .85, spring: 1.02, size: 1.03, hands: 1.15},
-  showman:  {name: 'Dario Fontes',    title: 'The Showman',   note: 'His first move is usually a lie.', body: 'k2', early: -0.16, read: 0.55, adapt: 0.48, tell: 1, feint: .62, wait: .10, spring: 1.05, size: 1, hands: 1},
-  giant:    {name: 'Idris Kone',      title: 'The Giant',     note: 'Covers the top corners. Slower getting down low.', body: 'k2', early: -0.13, read: 0.6, adapt: 0.55, tell: 0.6, feint: .15, wait: .25, spring: 1.02, size: 1.07, hands: 1.1, slowLow: .10},
-  analyst:  {name: 'Marek Lindqvist', title: 'The Analyst',   note: 'Has studied where you like to go. Mix it up.', body: 'k1', early: -0.15, read: 0.68, adapt: 0.55, tell: 0.42, feint: .25, wait: .10, spring: 1.08, size: 1.02, hands: 1.05, memory: .62},
-  legend:   {name: 'Sekou Diarra',    title: 'The Legend',    note: 'Reads early flicks, sells feints, remembers everything. Hide your shot until the last step.', body: 'k2', early: -0.13, read: 0.88, adapt: 0.66, tell: 0.3, feint: .38, wait: .15, spring: 1.15, size: 1.04, hands: 1.15, memory: .35}
-};
-
-export function habits(history) {
-  const h = history.slice(-6); if (h.length < 2) return null; let w = 0, l = 0, c = 0, r = 0;
-  h.forEach((s, i) => { const k = 1 + i * .5; w += k; if (s.x < -.9) l += k; else if (s.x > .9) r += k; else c += k; }); return {l: l / w, c: c / w, r: r / w};
+/* ---------- the shot ---------- */
+// aim: {x, y} on the goal plane, power 0..1, curve -1..1. No luck involved: the same swipe is always the same shot.
+export function makeShot({x, y, power, curve = 0}) {
+  const p = clamp(power, 0, 1), speed = lerp(15.5, 32, p), s = solveShot({x, y: Math.max(.12, y), speed, spin: clamp(curve, -1, 1) * lerp(74, 54, p), dip: -14 * p * p});
+  return {...s, power: p, curve, kmh: Math.round(speed * 3.6)};
 }
 
-// Decide the whole performance before the run-up: tells, feints and timing. Reads are resolved later, against the real flick.
-export function planKeeper(type, {level = 0, history = [], rand}) {
-  const T = KEEPERS[type], h = habits(history), n = clamp(level, 0, 1); let guess = rand() < .5 ? -1 : 1;
-  if (h && T.memory && rand() < T.memory) guess = h.c > .5 ? 0 : h.l > h.r ? -1 : 1; else if (rand() < .07) guess = 0;
-  const feint = rand() < T.feint, wait = rand() < T.wait;
-  return {T, guess, feint, wait, at: wait ? .13 - .04 * n : T.early + (rand() - .5) * .07 + (T.early < -.12 ? .06 * n : 0), high: rand() < .42, read: clamp(T.read + .22 * n, 0, .95), noise: .42 - .20 * n, spring: T.spring * (.96 + .08 * n), adapt: T.adapt * (.8 + .5 * n), roll: [rand(), gauss(rand), gauss(rand), rand()]};
+/* ---------- how good the opposition is ---------- */
+// n runs from 0 (first match) to 1 (the final) and a little beyond.
+// Their keeper: react is roughly how long he needs to see the shot, roam how far he strays from the middle, hold and pace how he moves along his line.
+// Their takers: window is how many real seconds you get to tap the circle, ring how close the tap must be, in metres, hide how long the circle takes to show.
+export function opposition(n) {
+  const k = clamp(n, 0, 1.4);
+  return {n: k, react: Math.max(.07, lerp(.25, .135, k)), spring: lerp(.95, 1.10, k), size: lerp(.98, 1.04, k), roam: Math.max(.45, lerp(1.35, .68, k)), hold: Math.max(.35, lerp(1.3, .55, k)), pace: lerp(1.5, 2.6, k),
+    window: Math.max(.5, lerp(1.1, .64, k)), hide: .12 * k, ring: Math.max(.45, lerp(.85, .55, k)), speed: lerp(19, 24, k), bend: .55 * k, wide: lerp(.35, 1, k)};
 }
-// Visible body lean during the run-up, -1..1. tc is time until contact (positive = before).
-export function keeperShift(plan, tc) {
-  const show = smooth((.62 - tc) / .22), side = plan.wait ? 0 : plan.guess, first = plan.feint ? -side || (plan.roll[3] < .5 ? 1 : -1) : side;
-  const swap = plan.feint ? smooth((.26 - tc) / .12) : 0; return Math.sin(tc * 4.4) * .22 * (1 - show) + show * lerp(first, side, swap) * .85 * plan.T.tell;
+// He shuffles along his line, stops, and shuffles back. The gap he leaves is where to shoot.
+export function patrol(k, foe, dt, rand) {
+  const w = k.walk ??= {wait: foe.hold, side: -Math.sign(k.x) || 1, to: -(Math.sign(k.x) || 1) * foe.roam};
+  if (w.wait > 0) { w.wait -= dt; k.vx += (0 - k.vx) * (1 - Math.exp(-dt * 14)); }
+  else { const d = w.to - k.x, want = Math.sign(d) * Math.min(foe.pace, Math.abs(d) * 6 + .15); k.vx += (want - k.vx) * (1 - Math.exp(-dt * 10)); if (Math.abs(d) < .05) { w.wait = foe.hold * (.7 + .6 * rand()); w.side = -w.side; w.to = w.side * foe.roam * (.7 + .3 * rand()); } }
+  k.x += k.vx * dt; k.shift = clamp(k.vx / 2.6, -1, 1);
 }
-// What he does when his moment comes. flick is null while the player is still hiding the shot.
-export function keeperDecision(plan, flick, shot, contactIn) {
-  const [r0, g1, g2, r3] = plan.roll;
-  if (plan.wait && shot) return [shot.x + g1 * .22, shot.y + g2 * .16]; // saw the ball leave the foot
-  // The longer the flick has been on show, the more likely he has read it.
-  const seen = flick ? clamp((flick.lead - contactIn - .10) / .34, 0, 1) : 0;
-  if (r0 < plan.read * seen) return [flick.x + g1 * plan.noise, clamp(flick.y + g2 * plan.noise * .5, .15, 2.5)];
-  const y = plan.high ? 1.35 + r3 * .75 : .25 + r3 * .6; if (plan.guess === 0) return [g1 * .25, .9];
-  return [plan.guess * (2.15 + r3 * .95), y];
-}
-
-/* ---------- the opposition takers (when you are in goal) ---------- */
-export function planTaker({level = 0, rand, keeperX = 0, history = []}) {
-  const n = clamp(level, 0, 1), r = rand(); let x, y, power, curve = 0;
-  const openSide = Math.abs(keeperX) > .12 && rand() < .62 ? -Math.sign(keeperX) : 0, side = openSide || (rand() < .5 ? -1 : 1);
-  if (r < .07 + .05 * n) { x = (rand() - .5) * .5; y = 1.5; power = .08; } // the cheeky one
-  else if (r < .16) { x = (rand() - .5) * 1; y = .5 + rand(); power = .7; }
-  else { x = side * lerp(1.7 + rand() * 1.3, 2.35 + rand() * .95, n); y = rand() < .60 - .12 * n ? .2 + rand() * .5 : 1.1 + rand() * 1.05; power = lerp(.26 + rand() * .30, .42 + rand() * .34, n); if (rand() < .4) curve = side * (.3 + rand() * .5); }
-  const honest = rand() < .90 - .28 * n; // does the run-up give it away?
-  return {x, y, power, curve, tell: Math.abs(x) < 1 ? 0 : Math.sign(x) * (honest ? 1 : -1), pressure: lerp(.55, .12, n)};
+// Where their taker puts it.
+export function planTaker(foe, rand) {
+  const side = rand() < .5 ? -1 : 1, x = side * lerp(.9 + rand() * 1.5, 1.7 + rand() * 1.55, foe.wide), y = rand() < .5 ? .25 + rand() * .5 : 1.1 + rand() * .95;
+  return {x, y, speed: foe.speed * (.94 + .12 * rand()), curve: rand() < foe.bend ? (rand() < .5 ? -1 : 1) * (.5 + .5 * rand()) : 0};
 }
 
 /* ---------- one penalty, start to finish ---------- */
 export class Penalty {
-  // runup: seconds until contact. mode: 'shoot' (player takes) or 'save' (player keeps).
-  constructor({mode = 'shoot', runup = 2, keeper, plan, taker, rand, pressure = 0, mods = {}}) {
-    Object.assign(this, {mode, runup, plan, taker, rand, pressure, mods}); this.t = 0; this.ball = newBall(); this.keeper = keeper; this.flick = null; this.shot = null; this.result = null; this.events = []; this.done = false; this.reach = 0;
-  }
+  // mode 'shoot': the player takes it against their keeper. mode 'save': the player is the keeper.
+  // It waits, with the keeper on the move, until strike() or start(); runup is the time from there to contact.
+  constructor({mode = 'shoot', runup = .7, keeper, foe, rand}) { Object.assign(this, {mode, runup, keeper, foe, rand}); this.t = 0; this.ball = newBall(); this.waiting = true; this.shot = null; this.live = false; this.result = null; this.events = []; this.done = false; this.gap = 9; this.dared = null; this.alert = (rand() - .5) * .12; }
   get toContact() { return this.runup - this.t; }
-  // Player input while shooting. Returns false when it is too late.
-  strike(f) { if (this.mode !== 'shoot' || this.flick || this.shot) return false; this.flick = {...f, lead: Math.max(0, this.toContact), at: this.t}; return true; }
-  // Player input while keeping.
-  save(target) {
-    if (this.mode !== 'save' || this.keeper.dive || this.result) return false; this.commitT = this.t - this.runup; return commit(this.keeper, this.t, target);
+  // The player lets go of a swipe.
+  strike(aim) { if (this.mode !== 'shoot' || !this.waiting) return false; this.shot = makeShot(aim); this.waiting = false; return true; }
+  // Their taker sets off.
+  start() {
+    if (this.mode !== 'save' || !this.waiting) return false; const T = planTaker(this.foe, this.rand); this.shot = {...solveShot({x: T.x, y: T.y, speed: T.speed, spin: T.curve * 66}), power: .5, curve: T.curve, kmh: Math.round(T.speed * 3.6)}; this.waiting = false;
+    // The last moment at which a dive still gets there.
+    this.deadline = Math.max(.10, this.shot.travel - .02 - diveTime(this.keeper, T.x, T.y)); return true;
   }
-  #contact() {
-    if (this.mode === 'shoot') this.shot = this.flick ? makeShot(this.flick, {pressure: this.pressure, rand: this.rand, steady: this.mods.steady ?? 1, pace: this.mods.pace ?? 1}) : scuff(this.rand);
-    else { const k = this.taker; this.shot = makeShot({x: k.x, y: k.y, power: k.power, curve: k.curve, lead: .3}, {pressure: k.pressure, rand: this.rand, pace: .92}); }
-    launch(this.ball, this.shot); this.events.push({type: 'kick', t: this.t, shot: this.shot});
+  // The player taps the goal. Close enough to the ball and in time, the save is on.
+  save(x, y) {
+    const k = this.keeper; if (this.mode !== 'save' || !this.live || k.dive || this.result) return null; const s = this.shot, close = Math.hypot(x - s.x, y - s.y) <= this.foe.ring, late = this.ball.t > this.deadline; this.dared = {close, late, spare: this.deadline - this.ball.t};
+    const left = s.travel - this.ball.t - .02; commit(k, this.t, close ? [s.x, s.y] : [x, y]); if (close && !late) { k.dive.time = Math.min(k.dive.time, Math.max(.16, left)); meet(k, left); } return this.dared;
   }
+  // Bend fools him for a moment. A ball hit straight at him needs hardly any reading.
+  #sees() { const s = this.shot; return (this.foe.react + this.alert + .06 * Math.abs(s.curve)) * lerp(.3, 1, smooth((Math.abs(s.x - this.keeper.x) - .5) / 1.1)); }
+  // How far his gloves were from the ball as it went past him.
+  #near() { const B = keeperBody(this.keeper, this.t), b = this.ball.p; if (Math.abs(b[2] - this.keeper.z) < .5) this.gap = Math.min(this.gap, len(sub(b, B.l)) - R - .12, len(sub(b, B.r)) - R - .12); }
   step(dt = STEP) {
-    if (this.done) return; this.t += dt; const k = this.keeper, tc = this.toContact; k.now = this.t;
-    if (this.mode === 'shoot' && !k.dive && this.plan) {
-      k.shift = keeperShift(this.plan, tc);
-      if (-tc >= this.plan.at) { const g = keeperDecision(this.plan, this.flick, this.shot, tc); commit(k, this.t, g); if (this.plan.T.slowLow && g[1] < .6) k.dive.time += this.plan.T.slowLow; }
+    if (this.done) return; const k = this.keeper; if (this.waiting) { if (this.mode === 'shoot') patrol(k, this.foe, dt, this.rand); k.now = this.t; return; }
+    this.t += dt; k.now = this.t; const tc = this.toContact;
+    if (this.mode === 'shoot' && !k.dive) { // he stops, sets himself, sees it and goes
+      k.vx *= Math.exp(-dt * 9); k.x += k.vx * dt; k.shift *= Math.exp(-dt * 9); k.crouch += (.5 - k.crouch) * (1 - Math.exp(-dt * 8));
+      if (-tc >= this.#sees()) { const s = this.shot; if (Math.abs(s.x) < HALF + .5 && s.y < GOAL.h + .6 && commit(k, this.t, [s.x, s.y])) meet(k, s.travel - this.ball.t - .02); }
     }
-    if (!this.shot) { if (tc <= 0) this.#contact(); return; }
-    const n = this.ball.events.length; stepBall(this.ball, dt, k);
-    for (const e of this.ball.events.slice(n)) this.events.push({...e, t: this.t});
-    const b = this.ball, live = b.t;
-    if (live > .09 && !this.result) adjust(k, this.shot, this.mode === 'save' ? this.mods.gloves ?? .32 : this.plan?.adapt ?? 0, dt);
-    if (!this.result) {
-      const say = r => { this.result = r; this.resultAt = this.t; };
-      const touched = k.touched, post = b.events.some(e => e.type === 'post');
-      if (b.scored) say('goal'); else if (b.held) say('save'); else if (b.wide) say(touched ? 'save' : post ? 'post' : 'miss');
-      else if (b.p[2] > 1.2 && b.v[2] > .3 && live > .2) say(touched ? 'save' : 'post');
-      else if (live > .5 && len(b.v) < .5 || live > 3.2) say(touched ? 'save' : 'miss');
-    }
-    if (this.result && this.t - this.resultAt > 6) this.done = true;
+    if (!this.live) { if (tc <= 0) { this.live = true; launch(this.ball, this.shot); this.events.push({type: 'kick', t: this.t, shot: this.shot}); } return; }
+    const n = this.ball.events.length; stepBall(this.ball, dt, k); for (const e of this.ball.events.slice(n)) this.events.push({...e, t: this.t});
+    const b = this.ball, live = b.t; this.#near(); if (this.dared?.close && !this.dared.late) adjust(k, {x: b.p[0] + b.v[0] / (Math.abs(b.v[2]) || 1) * (b.p[2] - k.z), y: b.p[1] + b.v[1] / (Math.abs(b.v[2]) || 1) * (b.p[2] - k.z)}, b.p[2] < 3 && b.v[2] < 0 ? .2 : 0, dt);
+    if (this.result) { if (this.t - this.resultAt > 8) this.done = true; return; }
+    const say = r => { this.result = r; this.resultAt = this.t; }, touched = k.touched, post = b.events.some(e => e.type === 'post');
+    if (b.scored) say('goal'); else if (b.held) say('save'); else if (b.wide) say(touched ? 'save' : post ? 'post' : 'miss');
+    else if (b.p[2] > 1.2 && b.v[2] > .3 && live > .2) say(touched ? 'save' : 'post'); else if (live > .5 && len(b.v) < .5 || live > 3.2) say(touched ? 'save' : 'miss');
   }
+  // Would the same aim have beaten him with more pace? Used to tell the player what to change.
+  get wasSoft() { const s = this.shot, k = this.keeper; return s.power < .6 && Math.abs(s.x - (k.dive?.x0 ?? k.x)) > .75 && makeShot({x: s.x, y: s.y, power: .8, curve: s.curve}).travel < this.foe.react + this.alert + .06 * Math.abs(s.curve) + diveTime({...k, x: k.dive?.x0 ?? k.x}, s.x, s.y) - .03; }
 }
 
 /* ---------- match rules ---------- */
@@ -283,6 +251,6 @@ export function shootoutState(you, them, first = 5) {
 // How much is riding on this kick, 0..1.
 export function stakes(you, them, mine) {
   const y = mine ? shootoutState([...you, true], them) : shootoutState(you, [...them, false]), n = mine ? shootoutState([...you, false], them) : shootoutState(you, [...them, true]);
-  if (y === 'win') return {level: 1, text: mine ? 'SCORE TO WIN' : 'SAVE TO WIN'}; if (n === 'lose') return {level: 1, text: mine ? 'SCORE OR YOU ARE OUT' : 'SAVE OR YOU ARE OUT'};
-  if (you.length >= 5) return {level: .8, text: 'SUDDEN DEATH'}; return {level: clamp((you.length - 1) * .14, 0, .5), text: ''};
+  if (y === 'win') return {level: 1, text: mine ? 'SCORE TO WIN' : 'SAVE TO WIN'}; if (n === 'lose') return {level: 1, text: mine ? 'SCORE OR YOU’RE OUT' : 'SAVE OR YOU’RE OUT'};
+  if (you.length >= 5) return {level: .8, text: 'NEXT MISS LOSES'}; return {level: clamp((you.length - 1) * .14, 0, .5), text: ''};
 }
