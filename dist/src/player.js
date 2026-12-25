@@ -144,6 +144,22 @@ function drawSocks(kit) {
   return c;
 }
 
+// Arms need extra bones so that roll spreads along them. Without these the skin wrings like a wet towel.
+function addTwist(geo, bones) {
+  const at = Object.fromEntries(bones.map((b, i) => [b[0], i])), pos = n => bones[at[n]].slice(2, 5), extra = [];
+  for (const s of ['l', 'r']) for (const [bone, next, parent, share] of [['upperarm', 'lowerarm', 'clavicle', t => 1 - THREE.MathUtils.smoothstep(t, .05, .8)], ['lowerarm', 'hand', 'lowerarm', t => THREE.MathUtils.smoothstep(t, .1, .95)]]) {
+    const id = bones.length + extra.length, i = at[`${bone}_${s}`], a = pos(`${bone}_${s}`), d = pos(`${next}_${s}`).map((v, k) => v - a[k]), L = d[0] ** 2 + d[1] ** 2 + d[2] ** 2; extra.push([`${bone}_tw_${s}`, `${parent}_${s}`, ...a]);
+    for (const g of Object.values(geo)) {
+      const P = g.attributes.position.array, I = g.attributes.skinIndex.array, W = g.attributes.skinWeight.array;
+      for (let v = 0; v < P.length / 3; v++) for (let k = 0; k < 4; k++) if (I[v * 4 + k] === i && W[v * 4 + k]) {
+        const t = ((P[v * 3] - a[0]) * d[0] + (P[v * 3 + 1] - a[1]) * d[1] + (P[v * 3 + 2] - a[2]) * d[2]) / L, give = Math.round(W[v * 4 + k] * share(t)); if (!give) break;
+        let low = -1; for (let m = 0; m < 4; m++) if (m !== k && (low < 0 || W[v * 4 + m] < W[v * 4 + low])) low = m; const spare = W[v * 4 + low]; W[v * 4 + k] += spare - give; I[v * 4 + low] = id; W[v * 4 + low] = give; break;
+      }
+    }
+  }
+  return extra;
+}
+
 export async function loadBody(id) {
   const c = CAST[id];
   const [pack, skin, hair, eye, brow, lash, boot, teeth] = await Promise.all([loadPack(`players/${id}.pack`), tex(`players/${c.skin}.webp`), tex(`players/hair_${c.hair}.webp`), tex(`players/eye_${c.eye}.webp`), tex(`players/brow_${c.brow}.webp`), tex('players/lash.webp'), tex('players/boot.webp', {srgb: false}), tex('players/teeth.webp')]);
@@ -169,7 +185,8 @@ export async function loadBody(id) {
       });
     }
   }
-  return {id, cast: c, bones: pack.head.bones, tails: pack.head.tails, geo, maps: {skin, hair, eye, brow, lash, boot, teeth}, edges: {shirt: pack.head.m.shirt.edge, shorts: pack.head.m.shorts.edge}};
+  const twist = addTwist(geo, pack.head.bones);
+  return {id, cast: c, twist, bones: pack.head.bones, tails: pack.head.tails, geo, maps: {skin, hair, eye, brow, lash, boot, teeth}, edges: {shirt: pack.head.m.shirt.edge, shorts: pack.head.m.shorts.edge}};
 }
 
 export class Player {
@@ -181,6 +198,7 @@ export class Player {
       b.position.set(x - (pr ? pr[2] : 0), y - (pr ? pr[3] : 0), z - (pr ? pr[4] : 0));
       (pr ? list[parent] : this.root).add(b); list.push(b); this.bones[name] = b; this.rest[name] = new THREE.Vector3(x, y, z);
     }
+    for (const [name, parent, x, y, z] of body.twist) { const b = new THREE.Bone(), o = this.rest[parent]; b.name = name; b.position.set(x - o.x, y - o.y, z - o.z); this.bones[parent].add(b); list.push(b); this.bones[name] = b; }
     this.root.updateMatrixWorld(true);
     this.skeleton = new THREE.Skeleton(list);
     this.materials = this.#materials(); this.meshes = {};

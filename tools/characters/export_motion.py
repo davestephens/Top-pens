@@ -58,5 +58,12 @@ if __name__=='__main__':
         yaw(c,-np.arctan2(fw[0],fw[2])); c['root']-=c['root'][0]*[1,0,1]; print(name,'%.2fs'%(len(c['root'])/f),'travel',(c['root'][-1]).round(2)); put(P,name,c,**kw); return c
     S=eval(open(sys.path[0]+'/clips.txt').read())
     for a in S: simple(*a)
+    # one running stride that joins up with itself: the end is dissolved into what came just before the start
+    c=retarget('16_45',4); f=c['fps']; a,L,m=int(.33*f),int(round(.70*f)),7; d=c['root'][a+L]-c['root'][a]; yaw(c,-np.arctan2(d[0],d[2])); ground(c); stride=float(np.linalg.norm((c['root'][a+L]-c['root'][a])[[0,2]]))
+    W={k:[v[a+i] for i in range(L)] for k,v in c['W'].items()}; y=[c['root'][a+i][1] for i in range(L)]
+    for i in range(L-m,L):
+        w=(i-L+m+1)/(m+1); w=w*w*(3-2*w); y[i]=y[i]*(1-w)+c['root'][a+i-L][1]*w
+        for k in W: W[k][i]=W[k][i]*R.from_rotvec((W[k][i].inv()*c['W'][k][a+i-L]).as_rotvec()*w)
+    put(P,'run',dict(W={k:R.from_quat([q.as_quat() for q in v+v[:1]]) for k,v in W.items()},root=np.array([[0,h,0] for h in y+y[:1]]),fps=f),stride=round(stride,3)); print('run stride %.2f m in %.2f s'%(stride,L/f))
     import os
     P.save(sys.argv[1] if len(sys.argv)>1 else OUT+'motion.pack')

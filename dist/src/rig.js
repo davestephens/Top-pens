@@ -61,6 +61,19 @@ export const ARMS = {clavicle_l: 1, clavicle_r: 1, upperarm_l: 1, upperarm_r: 1,
 
 const FINGERS = ['index', 'middle', 'ring', 'pinky'];
 
+// How far joints go, in radians.
+export const LIMIT = {hand: {bend: .95, roll: 1.45}, foot: {bend: .85, roll: .5}, fold: 2.55};
+const clamp01 = v => Math.max(0, Math.min(1, v)), perp = (v, n) => sub(v, scale(n, dot(v, n))), angle = q => 2 * Math.acos(Math.min(1, Math.abs(q[3])));
+// Rotation taking the pair (a, b) onto (c, d); b and d only need to be roughly square to a and c.
+export function qbasis(a, b, c, d) { const q = qfromto(a, c); let e = qrot(q, b); e = norm(sub(e, scale(c, dot(e, c)))); const f = norm(sub(d, scale(c, dot(d, c)))); return qmul(qaxis(...c, Math.atan2(dot(cross(e, f), c), Math.max(-1, Math.min(1, dot(e, f))))), q); }
+// Split a rotation into roll about an axis and everything else.
+export function swingTwist(q, axis) { const d = q[0] * axis[0] + q[1] * axis[1] + q[2] * axis[2]; let a = 2 * Math.atan2(d, q[3]); if (a > Math.PI) a -= 2 * Math.PI; if (a < -Math.PI) a += 2 * Math.PI; return [qmul(q, qaxis(...axis, -a)), a]; }
+const limitAngle = (q, max) => { const a = angle(q); return a <= max ? q : qnlerp([0, 0, 0, 1], q, Math.tan(max / 2) / (Math.tan(max / 2) + Math.sin((a - max) / 2) / Math.cos(max / 2))); };
+// Bring the rotation of a hand or foot inside what a joint allows. Asked for the impossible, it relaxes instead of flipping.
+export function within(q, axis, max) {
+  const [swing, roll] = swingTwist(q, axis), r = Math.max(-max.roll, Math.min(max.roll, roll)) * clamp01((Math.PI - Math.abs(roll)) / .8); return {swing, roll, r, q: qmul(limitAngle(swing, max.bend), qaxis(...axis, r))};
+}
+
 export class Rig {
   constructor(bones) {
     this.names = bones.map(b => b[0]); this.parent = bones.map(b => b[1]); this.at = Object.fromEntries(this.names.map((n, i) => [n, i]));
@@ -68,7 +81,7 @@ export class Rig {
     this.off = bones.map((b, i) => b[1] >= 0 ? sub(this.rest[i], this.rest[b[1]]) : [0, 0, 0]);
     this.q = this.names.map(() => [0, 0, 0, 1]); this.wq = this.q.map(q => [...q]); this.wp = this.rest.map(p => [...p]);
     this.kids = this.names.map((_, i) => this.parent.flatMap((p, j) => p === i ? [j] : [])); this.root = [0, 1, 0];
-    this.pelvisHeight = this.rest[this.at.pelvis][1];
+    this.knuckles = {}; this.pelvisHeight = this.rest[this.at.pelvis][1];
   }
   set(pose, ref) {
     this.q.forEach(q => { q[0] = q[1] = q[2] = 0; q[3] = 1; });
@@ -92,44 +105,102 @@ export class Rig {
   }
   // Analytic two-bone IK. pole is the direction the joint should point towards.
   limb(a, b, c, target, pole, w = 1) {
-    if (w <= 0) return; if (w < 1) target = mix3(this.pos(c), target, w);
-    const A = this.pos(a), l1 = len(this.off[this.at[b]]), l2 = len(this.off[this.at[c]]); let d = sub(target, A), D = len(d) || 1e-5; const dir = scale(d, 1 / D);
-    D = Math.min(D, (l1 + l2) * .9985); D = Math.max(D, Math.abs(l1 - l2) + .01);
+    if (w <= 0) return; const A = this.pos(a);
+    if (w < 1) { const now = sub(this.pos(b), mix3(A, this.pos(c), .5)); if (pole && len(now) > .02) pole = mix3(norm(now), pole, w); target = mix3(this.pos(c), target, w); }
+    const l1 = len(this.off[this.at[b]]), l2 = len(this.off[this.at[c]]); let d = sub(target, A), D = len(d) || 1e-5; const dir = scale(d, 1 / D);
+    D = Math.min(D, (l1 + l2) * .9985); D = Math.max(D, Math.sqrt(l1 * l1 + l2 * l2 - 2 * l1 * l2 * Math.cos(Math.PI - LIMIT.fold)));
     const cos = (l1 * l1 + D * D - l2 * l2) / (2 * l1 * D), h = l1 * Math.sqrt(Math.max(0, 1 - cos * cos));
     let side = pole || sub(this.pos(b), A); side = sub(side, scale(dir, dot(side, dir))); if (len(side) < 1e-4) side = cross(dir, [1, 0, 0]);
     const E = add(add(A, dir, l1 * cos), norm(side), h), T = add(A, dir, D);
-    this.nudge(a, qfromto(sub(this.pos(b), A), sub(E, A))); this.nudge(b, qfromto(sub(this.pos(c), this.pos(b)), sub(T, this.pos(b))));
+    // Set both halves from the bend itself, so a limb that straightens keeps knowing which way its joint points.
+    const out = c[0] === 'h' ? [0, 0, -1] : [0, 0, 1], R = this.rest, I = this.at, u0 = norm(sub(R[I[b]], R[I[a]])), f0 = norm(sub(R[I[c]], R[I[b]])), u = norm(sub(E, A)), f = norm(sub(T, E)), way = norm(perp(norm(side), u));
+    this.setWorld(a, qbasis(u0, perp(out, u0), u, way)); this.setWorld(b, qbasis(f0, perp(out, f0), f, qrot(qfromto(u, f), way)));
   }
-  arm(s, target, pole, w = 1) { this.limb(`upperarm_${s}`, `lowerarm_${s}`, `hand_${s}`, target, pole, w); }
+  arm(s, target, pole, w = 1) {
+    // The shoulder blade lifts with the arm. An arm that rises from a level shoulder looks dislocated.
+    const c = `clavicle_${s}`, g = s === 'l' ? 1 : -1, d = norm(sub(target, this.pos(`upperarm_${s}`))), e = Math.asin(Math.max(-1, Math.min(1, dot(d, qrot(this.world('spine_03'), [0, 1, 0]))))), k = clamp01((e + .35) / 1.6), i = this.at[c]; this.q[i] = qnlerp(this.q[i], qaxis(0, 0, 1, g * .46 * k * k * (3 - 2 * k)), w); this.fk(i);
+    this.limb(`upperarm_${s}`, `lowerarm_${s}`, `hand_${s}`, target, pole, w);
+  }
   leg(s, target, pole, w = 1) {
     const f = this.world(`foot_${s}`), t = this.world(`ball_${s}`); this.limb(`thigh_${s}`, `calf_${s}`, `foot_${s}`, target, pole, w); this.setWorld(`foot_${s}`, f); this.setWorld(`ball_${s}`, t);
   }
-  look(target, w = 1, limit = 1.25) {
-    const h = this.pos('head'), q = this.world('spine_03'), d = norm(sub(target, h)), local = qrot(qinv(q), d);
-    let yaw = Math.atan2(local[0], local[2]), pitch = -Math.asin(Math.max(-1, Math.min(1, local[1]))); yaw = Math.max(-limit, Math.min(limit, yaw)); pitch = Math.max(-.9, Math.min(.8, pitch));
-    const goal = qmul(q, euler(pitch, yaw, 0)); this.setWorld('neck_01', qnlerp(this.world('neck_01'), qnlerp(q, goal, .45), w)); this.setWorld('head', qnlerp(this.world('head'), goal, w));
+  // How far the head must turn and tilt from the chest to face a point. Past what a neck can do it gives up and
+  // comes back to the front, rather than whipping round to the other side.
+  bearing(target, limit = 1.2) {
+    const d = qrot(qinv(this.world('spine_03')), norm(sub(target, this.pos('head')))), yaw = Math.atan2(d[0], d[2]), pitch = -Math.asin(Math.max(-1, Math.min(1, d[1])));
+    return [Math.max(-limit, Math.min(limit, yaw)) * clamp01((Math.PI - Math.abs(yaw)) / 1.1), Math.max(-.85, Math.min(.75, pitch))];
   }
-  // Curl fingers: 0 flat, 1 fist. Bend axis is found from the hand's own geometry.
-  fingers(s, curl, spread = 0, thumb = curl * .6) {
-    const sg = s === 'l' ? 1 : -1, hand = this.rest[this.at[`hand_${s}`]];
-    const mid = this.rest[this.at[`middle_01_${s}`]], idx = this.rest[this.at[`index_01_${s}`]], pin = this.rest[this.at[`pinky_01_${s}`]];
-    const fwd = norm(sub(mid, hand)), across = norm(sub(pin, idx)), palm = norm(cross(across, fwd)); // unused sign handled below
-    FINGERS.forEach((f, k) => { for (let j = 1; j < 4; j++) {
-      const a = curl * (j === 1 ? .95 : 1.25) * sg, i = this.at[`${f}_0${j}_${s}`]; let q = qaxis(...across, a);
-      if (j === 1 && spread) q = qmul(qaxis(...palm, (k - 1.5) * spread * .16), q); this.q[i] = q;
-    } });
-    for (let j = 1; j < 4; j++) this.q[this.at[`thumb_0${j}_${s}`]] = qaxis(...across, thumb * .45 * sg);
+  face([yaw, pitch], w = 1) {
+    const q = this.world('spine_03'), goal = qmul(q, euler(pitch, yaw, 0)); this.setWorld('neck_01', qnlerp(this.world('neck_01'), qnlerp(q, goal, .45), w)); this.setWorld('head', qnlerp(this.world('head'), goal, w));
+  }
+  look(target, w = 1) { this.face(this.bearing(target), w); }
+  // Centre of the skull.
+  skull() { return add(this.pos('head'), qrot(this.world('head'), [0, .085, .02])); }
+  // Where a wrist aiming at target should go instead so that the arm passes round the head, not through it.
+  around(s, target, pole, room = .19) {
+    const H = this.skull(); let t = target, way = pole; // a few small steps settle it
+    for (let k = 0; k < 8; k++) {
+      this.arm(s, t, way); const A = this.pos(`upperarm_${s}`), E = this.pos(`lowerarm_${s}`), W = this.pos(`hand_${s}`), tip = add(W, norm(sub(W, E)), .10); let best = 9, at, low;
+      for (const [a, b, l] of [[A, E, 1], [E, tip, 0]]) { const d = sub(b, a), p = add(a, d, clamp01(dot(sub(H, a), d) / dot(d, d))), n = len(sub(p, H)); if (n < best) { best = n; at = p; low = l; } }
+      if (best >= room) break; const out = norm(add(sub(at, H), qrot(this.world('head'), [0, 0, .04]))), push = room - best; t = add(t, out, push * (low ? .5 : 1.3)); way = norm(add(norm(way), out, push * 9));
+    }
+    return {shift: sub(t, target), way: norm(way)};
+  }
+  // Curl fingers: 0 flat, 1 fist. Every knuckle bends about its own axis, found from the hand's geometry.
+  fingers(s, curl, spread = 0, thumb = curl * curl) {
+    const H = this.knuckles[s] ??= this.#knuckles(s), c = Math.min(1, curl);
+    H.fingers.forEach(({across, ids}, k) => {
+      const lazy = c * (.94 + .06 * k) + (1 - c) * c * .12 * k; // little finger leads when the hand is loose
+      ids.forEach((i, j) => { this.q[i] = qaxis(...across, lazy * [1.42, 1.62, .95][j]); if (!j && spread) this.q[i] = qmul(qaxis(...H.palm, (k - 1.4) * spread * H.g * -.13), this.q[i]); });
+    });
+    // The thumb folds across the front of the fingers, or opens away from them.
+    const id = [0, 0, 0, 1], t = Math.min(1, thumb), W = H.thumb.fold.map(f => qnlerp(id, f, t)); W[0] = qmul(qaxis(...H.palm, H.g * .22 * spread), W[0]); if (t < .01) W[1] = W[2] = W[0];
+    H.thumb.ids.forEach((i, j) => { this.q[i] = j ? qmul(qinv(W[j - 1]), W[j]) : W[0]; });
     this.fk(this.at[`hand_${s}`]);
   }
+  #knuckles(s) {
+    const R = n => this.rest[this.at[`${n}_${s}`]], g = s === 'l' ? 1 : -1, fwd = norm(sub(R('middle_01'), R('hand'))), wide = norm(sub(R('pinky_01'), R('index_01'))), palm = scale(norm(cross(wide, fwd)), g); // out of the palm
+    const row = n => { const d = norm(sub(R(`${n}_03`), R(`${n}_01`))); return {across: norm(cross(d, palm)), ids: [1, 2, 3].map(j => this.at[`${n}_0${j}_${s}`])}; };
+    const [a, b, d] = ['thumb_01', 'thumb_02', 'thumb_03'].map(R), first = norm(sub(b, a)), rest = norm(sub(d, b)), base = add(R('index_01'), palm, .034), mix = (x, y, z) => norm(add(add(scale(fwd, x), wide, y), palm, z));
+    return {g, fwd, palm, fingers: FINGERS.map(row), thumb: {ids: [1, 2, 3].map(j => this.at[`thumb_0${j}_${s}`]), fold: [qfromto(first, norm(sub(base, a))), qfromto(rest, mix(.45, .7, .45)), qfromto(rest, mix(-.15, 1, .1))]}};
+  }
+  // Frames for the two halves of a limb when its middle joint is a pure hinge.
+  hinge(a, b, c, out) {
+    const R = this.rest, I = this.at, u0 = norm(sub(R[I[b]], R[I[a]])), f0 = norm(sub(R[I[c]], R[I[b]])), u = norm(sub(this.pos(b), this.pos(a))), f = norm(sub(this.pos(c), this.pos(b)));
+    // Which way the joint points. A straight limb has no bend plane, so lean on the pose's own rotation there.
+    const fold = perp(scale(f, -1), u), bent = len(fold), own = perp(qrot(this.world(a), perp(out, u0)), u), w = clamp01((bent - .06) / .22), side = norm(add(scale(norm(own), 1 - w), norm(fold), w * (dot(own, fold) < -.95 * bent ? 1.02 : 1)));
+    return {u, f, u0, f0, U: qbasis(u0, perp(out, u0), u, side), F: qbasis(f0, perp(out, f0), f, qrot(qfromto(u, f), side))};
+  }
+  // Ease a hand towards lying straight along its forearm, the way an untroubled wrist sits.
+  calm(s, w = 1) { const {F} = this.hinge(`upperarm_${s}`, `lowerarm_${s}`, `hand_${s}`, [0, 0, -1]); this.setWorld(`hand_${s}`, qnlerp(this.world(`hand_${s}`), F, w)); }
+  // Everything the rig is doing now, as a pose that can be blended.
+  snapshot() { return {root: [...this.root], q: Object.fromEntries(this.names.map((n, i) => [n, [...this.q[i]]]))}; }
+  // Work out anatomically sound joint rotations for the limb positions this pose asks for. Elbows and knees become
+  // true hinges, hands and feet stay inside human limits, and the forearm carries the roll of the hand.
+  anatomy() {
+    const Q = {}, twist = {};
+    for (const s of ['l', 'r']) {
+      for (const [a, b, c, out] of [[`upperarm_${s}`, `lowerarm_${s}`, `hand_${s}`, [0, 0, -1]], [`thigh_${s}`, `calf_${s}`, `foot_${s}`, [0, 0, 1]]]) {
+        const {U, F, u, f, u0, f0} = this.hinge(a, b, c, out); Q[a] = U; const arm = c[0] === 'h';
+        const {swing, roll, q, r} = within(qmul(qinv(F), this.world(c)), f0, arm ? LIMIT.hand : LIMIT.foot);
+        Q[b] = arm ? qmul(F, qaxis(...f0, r * .3)) : F; Q[c] = qmul(F, q); twist[c] = {roll, bend: angle(swing), flex: Math.acos(Math.max(-1, Math.min(1, dot(u, f))))};
+        if (arm) {
+          Q[`lowerarm_tw_${s}`] = qmul(F, qaxis(...f0, r * .92)); const T = this.world('spine_03'), [, turnU] = swingTwist(qmul(qinv(T), U), u0); Q[`upperarm_tw_${s}`] = qmul(U, qaxis(...u0, -turnU * .7)); twist[a] = {roll: turnU};
+        }
+      }
+    }
+    this.report = twist; return Q;
+  }
   apply(bones) {
-    bones.pelvis.position.set(...this.root);
+    bones.pelvis.position.set(...this.root); const Q = this.anatomy(), W = n => Q[n] ?? this.world(n), put = (n, parent, q) => bones[n].quaternion.set(...qmul(qinv(parent), q));
     for (let i = 1; i < this.names.length; i++) bones[this.names[i]].quaternion.set(...this.q[i]);
-    // Shoulders settle as the arms come down; skinning alone leaves them square and wide.
-    const up = qrot(this.world('spine_03'), [0, 1, 0]);
+    const T = this.world('spine_03'), up = qrot(T, [0, 1, 0]);
     for (const [s, g] of [['l', 1], ['r', -1]]) {
-      const low = Math.max(0, -dot(norm(sub(this.pos(`lowerarm_${s}`), this.pos(`upperarm_${s}`))), up)), a = this.at[`upperarm_${s}`], C = this.q[this.at[`clavicle_${s}`]], N = qaxis(0, 0, 1, -g * SETTLE.drop * low), arm = bones[`upperarm_${s}`];
-      arm.userData.at ||= arm.position.toArray(); arm.position.fromArray(add(arm.userData.at, [-g * SETTLE.inward * low, -SETTLE.down * low, 0]));
-      bones[`clavicle_${s}`].quaternion.set(...qmul(N, C)); arm.quaternion.set(...qmul(qmul(qinv(C), qmul(qinv(N), C)), this.q[a]));
+      // Shoulders settle as the arms come down; skinning alone leaves them square and wide.
+      const low = Math.max(0, -dot(norm(sub(this.pos(`lowerarm_${s}`), this.pos(`upperarm_${s}`))), up)), C = qmul(T, qmul(qaxis(0, 0, 1, -g * SETTLE.drop * low), this.q[this.at[`clavicle_${s}`]])), at = add(this.off[this.at[`upperarm_${s}`]], [-g * SETTLE.inward * low, -SETTLE.down * low, 0]);
+      put(`clavicle_${s}`, T, C); for (const n of ['upperarm', 'upperarm_tw']) { put(`${n}_${s}`, C, Q[`${n}_${s}`]); bones[`${n}_${s}`].position.fromArray(at); }
+      put(`lowerarm_${s}`, W(`upperarm_${s}`), W(`lowerarm_${s}`)); put(`lowerarm_tw_${s}`, W(`lowerarm_${s}`), Q[`lowerarm_tw_${s}`]); put(`hand_${s}`, W(`lowerarm_${s}`), W(`hand_${s}`));
+      put(`thigh_${s}`, this.world('pelvis'), W(`thigh_${s}`)); put(`calf_${s}`, W(`thigh_${s}`), W(`calf_${s}`)); put(`foot_${s}`, W(`calf_${s}`), W(`foot_${s}`));
     }
   }
 }

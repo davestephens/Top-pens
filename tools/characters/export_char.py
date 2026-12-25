@@ -10,6 +10,16 @@ def export(n,out):
     _,jj=cKDTree(hp).query(sp,k=12); near=z['shorts_w'][jj].mean(1); z['shirt_w']=sw*(1-f[:,None])+near*f[:,None]
     z['shirt_p']=sp+z['shirt_n']*(.006*f*(arm<.1))[:,None]
     fi=z['shorts_i']; z['shorts_i']=fi[(hp[fi][:,:,1].min(1)<hem+.045)]
+    # Around the neck the collar and the skin under it must move as one, whatever the arms do. Raising an arm used to
+    # drag the collar open, because each had its own idea of how much the shoulder pulled.
+    hd=dict(zip(order,z['head'])); ease=lambda v,a,b:(lambda q:q*q*(3-2*q))(np.clip((v-a)/(b-a),0,1))
+    for k_ in ('shirt','skin'):
+        p_,w_=z[k_+'_p'],z[k_+'_w'].copy(); high=ease(p_[:,1],hd['upperarm_l'][1]-.10,hd['upperarm_l'][1]-.02)
+        for s_ in 'lr':
+            g=1 if s_=='l' else -1; a_,c_=order.index('upperarm_'+s_),order.index('clavicle_'+s_); cut=w_[:,a_]*high*(1-ease(g*p_[:,0],.085,.165)); w_[:,a_]-=cut; w_[:,c_]+=cut
+        z[k_+'_w']=w_
+    d_,j_=cKDTree(z['shirt_p']).query(z['skin_p'],k=6); f_=(1-ease(d_[:,0],.014,.045))*(np.abs(z['skin_p'][:,0])<.19)*(z['skin_p'][:,1]>hd['upperarm_l'][1]-.12)
+    r_=1/(d_+.002); r_/=r_.sum(1,keepdims=True); z['skin_w']=z['skin_w']*(1-f_[:,None])+(z['shirt_w'][j_]*r_[:,:,None]).sum(1)*f_[:,None]; z['skin_p']=z['skin_p']-z['skin_n']*(.004*f_*(d_[:,0]<.02))[:,None]
     # drop the transparent cornea shell, and skin that is always under a sleeve
     ei=z['eyes_i']; eu=z['eyes_uv']; z['eyes_i']=ei[~((eu[ei][:,:,0].min(1)>.86)&(eu[ei][:,:,1].max(1)<.14))]
     hd=dict(zip(order,z['head'])); si=z['skin_i']; p0=z['skin_p']; kill=np.zeros(len(p0),bool); wt=z['skin_w']
