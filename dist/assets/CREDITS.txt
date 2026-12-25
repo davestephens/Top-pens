@@ -1,0 +1,20 @@
+Characters
+  Body meshes, skins, hair, eyes and brows from MakeHuman (makehumancommunity.org),
+  released by the project as CC0 1.0. Kits, boots colouring, expressions and cloth
+  shapes were made for Top Pens with the scripts in tools/characters.
+
+Movement
+  The data used in this project was obtained from mocap.cs.cmu.edu.
+  The database was created with funding from NSF EIA-0196217.
+  Retargeted, trimmed and blended for Top Pens.
+
+Typeface
+  Barlow Condensed, SIL Open Font License 1.1. See fonts/OFL.txt.
+
+Crowd
+  Rendered from the same characters.
+
+Sound
+  See ../audio/CREDITS.txt.
+
+Every player, goalkeeper, sponsor and crest in the game is invented.

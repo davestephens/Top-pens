@@ -96,7 +96,11 @@ async function arcade({daily}) {
   const grid = marks.map(m => m.target ? '🎯' : m.ok ? (m.perfect ? '🟢' : '⚽') : '❌').join(''), text = daily ? `Top Pens daily ${key}\n${score.toLocaleString()} points\n${grid}` : `Top Pens hot streak\n${score.toLocaleString()} points, ${goals} goals, best run ${top}`;
   for (;;) { const v = await ui.ask(`<div class="end">${head(score.toLocaleString(), record && was ? `New best. You had ${was.toLocaleString()}.` : daily ? `Daily ten, ${key}` : `Your best is ${Math.max(was, score).toLocaleString()}.`)}<dl><div><dt>Goals</dt><dd>${goals}</dd></div><div><dt>Longest run</dt><dd>${top}</dd></div><div><dt>Targets hit</dt><dd>${marks.filter(m => m.target).length}</dd></div></dl></div><div class="stack"><button class="go" data-v="again" autofocus>${daily ? 'Play it again' : 'Go again'}</button><button data-v="share">Share score</button><button data-v="back">Main menu</button></div>`, {cls: 'panel', back: true}); if (v === 'share') { await share(text); continue; } ui.close(); if (v === 'again') return arcade({daily}); return; }
 }
-async function share(text) { const full = `${text}\n${location.origin}${location.pathname}`; try { if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({text: full}); else { await navigator.clipboard.writeText(full); ui.toast('Copied to your clipboard'); } } catch { ui.toast('Could not share from this browser'); } }
+async function share(text) {
+  const full = self === top ? `${text}\n${location.origin}${location.pathname}` : text;
+  try { if (navigator.share && matchMedia('(pointer: coarse)').matches) return await navigator.share({text: full}); } catch (e) { if (e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(full); ui.toast('Copied to your clipboard'); } catch { ui.toast('Could not share from this browser'); }
+}
 
 /* ---------- training ---------- */
 async function training() {

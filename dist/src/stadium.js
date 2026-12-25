@@ -25,10 +25,10 @@ function sweep(path, profile, uvScale = 1) {
 const BRANDS = [['TOP PENS', '#d4ff30', '#0a0f1c'], ['VOLTARA', '#ffffff', '#e0242c'], ['NORDVIK AIR', '#ffffff', '#0b4fd6'], ['kestrel.', '#101010', '#ffb700'], ['ONE KICK', '#0a0f1c', '#d4ff30'], ['HALDEN WATCHES', '#e8d9b0', '#10231c'], ['PULSE+', '#ffffff', '#6a1be0'], ['MERIDIAN BANK', '#0d2a4d', '#dfe8f2']];
 
 export const CONDITIONS = {
-  night:  {label: 'Floodlit night', sky: [0x05070f, 0x141c30], haze: 0x1a2436, fog: .0042, key: [0xf4f7ff, 3.9], fill: [0xdfe9ff, 1.3], hemi: [0x9db4dc, 0x2b3d22, .42], env: .62, crowd: .46, lamps: 1, wet: 0, rain: 0, exposure: 1.10, keyPos: [-15, 27, 30]},
-  dusk:   {label: 'Golden hour', sky: [0x274a86, 0xffa564], haze: 0xc98a68, fog: .0030, key: [0xffc78a, 3.6], fill: [0xb9cfff, .75], hemi: [0xa9bfe8, 0x4a4630, .75], env: .75, crowd: .60, lamps: .55, wet: 0, rain: 0, exposure: .98, keyPos: [-30, 15, 22]},
-  rain:   {label: 'Rain', sky: [0x080b12, 0x1c232e], haze: 0x27313d, fog: .0085, key: [0xeaf1ff, 2.9], fill: [0xd3e0f5, 1.05], hemi: [0x93a6c2, 0x25331f, .45], env: .72, crowd: .40, lamps: 1.1, wet: 1, rain: 1, exposure: 1.05, keyPos: [-15, 27, 30]},
-  day:    {label: 'Afternoon', sky: [0x2f74c9, 0xb9d6ee], haze: 0xb4cde2, fog: .0022, key: [0xfff3df, 4.3], fill: [0xbfd6ff, .55], hemi: [0xbdd7ff, 0x54683a, 1.05], env: .85, crowd: .82, lamps: 0, wet: 0, rain: 0, exposure: .88, keyPos: [17, 30, 20]}
+  night:  {label: 'Floodlit night', sky: [0x05070f, 0x141c30], haze: 0x1a2436, fog: .0042, key: [0xf4f7ff, 3.9], fill: [0xdfe9ff, 1.3], hemi: [0x9db4dc, 0x2b3d22, .42], env: .62, crowd: .46, lamps: 1, wet: 0, rain: 0, exposure: 1.10, tint: [1, 1, 1], sat: 1.02, keyPos: [-15, 27, 30]},
+  dusk:   {label: 'Golden hour', sky: [0x274a86, 0xffa564], haze: 0xc98a68, fog: .0030, key: [0xffb36b, 4.6], fill: [0xb9cfff, .75], hemi: [0xa9bfe8, 0x4a4630, .75], env: .75, crowd: .72, lamps: .55, wet: 0, rain: 0, exposure: 1.24, tint: [1.12, .98, .82], sat: 1.08, keyPos: [-30, 15, 22]},
+  rain:   {label: 'Rain', sky: [0x080b12, 0x1c232e], haze: 0x27313d, fog: .0085, key: [0xeaf1ff, 2.9], fill: [0xd3e0f5, 1.05], hemi: [0x93a6c2, 0x25331f, .45], env: .72, crowd: .40, lamps: 1.1, wet: 1, rain: 1, exposure: 1.02, tint: [.90, .98, 1.10], sat: .84, keyPos: [-15, 27, 30]},
+  day:    {label: 'Afternoon', sky: [0x2f74c9, 0xb9d6ee], haze: 0xb4cde2, fog: .0022, key: [0xfff3df, 4.3], fill: [0xbfd6ff, .55], hemi: [0xbdd7ff, 0x54683a, 1.05], env: .85, crowd: 1.25, lamps: 0, wet: 0, rain: 0, exposure: 1.16, tint: [1.02, 1, .97], sat: 1.06, keyPos: [17, 30, 20]}
 };
 
 export class Stadium {
@@ -86,9 +86,9 @@ export class Stadium {
       fragmentShader: `uniform sampler2D map, mask; uniform float uLight, uFlash, uTime; varying vec2 vUv; varying vec3 vTint, vSeed; varying float vShade;
       #include <common>
       #include <fog_pars_fragment>
-      void main(){ vec4 c = texture2D(map, vUv); if (c.a < .35) discard; float k = texture2D(mask, vUv).r; vec3 rgb = mix(c.rgb, vTint * (.35 + .75 * c.r), k) * vShade * uLight;
+      void main(){ vec4 c = texture2D(map, vUv); if (c.a < .35) discard; vec2 cell = fract(vUv * vec2(10., 4.)); float k = texture2D(mask, vUv).r; float round_ = 1.12 - .75 * smoothstep(.04, .30, abs(cell.x - .47)) ; vec3 rgb = mix(c.rgb, vTint * (.35 + .75 * c.r), k) * vShade * uLight * round_;
         gl_FragColor = vec4(rgb, smoothstep(.3, .7, c.a));
-        float tick = floor(uTime * 9. + vSeed.y * 9.); float fl = step(1. - uFlash * .006, fract(sin(tick * 12.9898 + vSeed.x * 78.233) * 43758.5453)); vec2 cell = fract(vUv * vec2(10., 4.)); gl_FragColor.rgb += fl * exp(-dot(cell - vec2(.5,.66), cell - vec2(.5,.66)) * 60.) * vec3(4., 4.3, 4.8);
+        float tick = floor(uTime * 9. + vSeed.y * 9.); float fl = step(1. - uFlash * .006, fract(sin(tick * 12.9898 + vSeed.x * 78.233) * 43758.5453)); gl_FragColor.rgb += fl * exp(-dot(cell - vec2(.5,.66), cell - vec2(.5,.66)) * 60.) * vec3(4., 4.3, 4.8);
         #include <fog_fragment>
       }`});
     const mesh = this.crowd = new THREE.Mesh(g, m); mesh.frustumCulled = false; this.group.add(mesh);

@@ -12,7 +12,7 @@ import {clamp, lerp, smooth, SPOT, GOAL, R} from './sim.js';
 
 export const QUALITY = {
   low:    {label: 'Low', scale: .8, shadow: 1024, shadows: 1, grass: 0, crowd: .45, samples: 0, bloom: false},
-  medium: {label: 'Medium', scale: 1, shadow: 2048, shadows: 1, grass: 16000, crowd: .75, samples: 4, bloom: true},
+  medium: {label: 'Medium', scale: 1.35, shadow: 2048, shadows: 1, grass: 16000, crowd: .75, samples: 4, bloom: true},
   high:   {label: 'High', scale: 1.5, shadow: 2048, shadows: 2, grass: 42000, crowd: 1, samples: 4, bloom: true},
   ultra:  {label: 'Ultra', scale: 2, shadow: 4096, shadows: 2, grass: 85000, crowd: 1, samples: 4, bloom: true}
 };
@@ -37,7 +37,7 @@ export class World {
   setStriker(id, kit, number, name) { return this.striker = this.#actor('s', id, kit, number, name); }
   setKeeper(id, kit, number, name) { return this.keeper = this.#actor('k', id, kit, number, name); }
   setCondition(id) {
-    const c = CONDITIONS[id] ?? CONDITIONS.night; this.cond = c; this.condId = id; this.stadium.condition(c); this.scene.fog.color.set(c.haze); this.scene.fog.density = c.fog; this.key.color.set(c.key[0]); this.key.intensity = c.key[1]; this.key.position.set(...c.keyPos); this.fill.color.set(c.fill[0]); this.fill.intensity = c.fill[1]; this.fill.position.set(18, 26, 26); this.back.intensity = c.lamps ? 1.5 * c.lamps : .3; this.back.color.set(c.fill[0]); this.hemi.color.set(c.hemi[0]); this.hemi.groundColor.set(c.hemi[1]); this.hemi.intensity = c.hemi[2]; this.pitch.uniforms.uWet.value = c.wet; this.rain.visible = !!c.rain; this.post.final.uniforms.exposure.value = c.exposure;
+    const c = CONDITIONS[id] ?? CONDITIONS.night; this.cond = c; this.condId = id; this.stadium.condition(c); this.scene.fog.color.set(c.haze); this.scene.fog.density = c.fog; this.key.color.set(c.key[0]); this.key.intensity = c.key[1]; this.key.position.set(...c.keyPos); this.fill.color.set(c.fill[0]); this.fill.intensity = c.fill[1]; this.fill.position.set(18, 26, 26); this.back.intensity = c.lamps ? 1.5 * c.lamps : .3; this.back.color.set(c.fill[0]); this.hemi.color.set(c.hemi[0]); this.hemi.groundColor.set(c.hemi[1]); this.hemi.intensity = c.hemi[2]; this.pitch.uniforms.uWet.value = c.wet; this.rain.visible = !!c.rain; const g = this.post.final.uniforms; g.exposure.value = c.exposure; g.tint.value.set(...c.tint); g.sat.value = c.sat;
     // Reflections come from the stadium itself.
     const hide = [this.ball, this.rain, this.trail, this.pitch.blades, ...Object.values(this.players).map(a => a.p.root)].filter(o => o?.visible); hide.forEach(o => { o.visible = false; }); this.pmrem ||= new THREE.PMREMGenerator(this.renderer); const old = this.env; this.env = this.pmrem.fromScene(this.scene, .02, .5, 500, {size: 128, position: new THREE.Vector3(0, 1.6, 9)}); old?.dispose(); hide.forEach(o => { o.visible = true; }); this.scene.environment = this.env.texture; this.scene.environmentIntensity = c.env;
   }
@@ -53,7 +53,7 @@ export class World {
   setTrail(color, opacity) { this.trailU.c.value.set(color); this.trailGoal = opacity; if (!opacity) { this.trailP.length = 0; this.trailU.o.value = 0; } }
   #rain() {
     const N = 3600, P = new Float32Array(N * 6), S = new Float32Array(N * 2); for (let i = 0; i < N; i++) { const x = (Math.random() - .5) * 26, y = Math.random() * 14, z = Math.random() * 30 - 4; P.set([x, y, z, x, y, z], i * 6); S[i * 2 + 1] = 1; } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('e', new THREE.BufferAttribute(S, 1)); this.rainU = {t: {value: 0}};
-    this.rain = new THREE.LineSegments(g, new THREE.ShaderMaterial({uniforms: this.rainU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexShader: 'attribute float e; uniform float t; varying float v; void main(){ v = e; vec3 p = position; p.y = mod(p.y - t * 11. - fract(p.x * 7.) * 3., 14.); p.x += p.y * .06; p.y += e * .34; p.x += e * .02; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.); }', fragmentShader: 'varying float v; void main(){ gl_FragColor = vec4(vec3(.55,.62,.72) * .20 * v, 1.); }'})); this.rain.frustumCulled = false; this.scene.add(this.rain);
+    this.rain = new THREE.LineSegments(g, new THREE.ShaderMaterial({uniforms: this.rainU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexShader: 'attribute float e; uniform float t; varying float v; void main(){ v = e; vec3 p = position; p.y = mod(p.y - t * 11. - fract(p.x * 7.) * 3., 14.); p.x += p.y * .06; p.y += e * .34; p.x += e * .02; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.); }', fragmentShader: 'varying float v; void main(){ gl_FragColor = vec4(vec3(.55,.62,.72) * .55 * v, 1.); }'})); this.rain.frustumCulled = false; this.scene.add(this.rain);
   }
   placeBall(p, w, dt) {
     this.ball.position.set(...p); const s = Math.hypot(...w); if (s > .01 && dt) this.ball.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(...w).divideScalar(s), s * dt));

@@ -24,12 +24,12 @@ export class Stage {
     let k; if (o.mode === 'shoot') { const plan = planKeeper(o.type, {level: o.level, history: o.history || [], rand}); k = newKeeper({size: T.size, spring: plan.spring, hands: T.hands}); this.pen = new Penalty({mode: 'shoot', runup: RUN, keeper: k, plan, rand, pressure: press, mods: this.mods}); }
     else { k = newKeeper({spring: 1.02 * this.mods.spring, hands: 1.05}); this.pen = new Penalty({mode: 'save', runup: RUN, keeper: k, rand, mods: this.mods}); this.shoot = {at: 1.7 + rand() * 1.1}; }
     this.k = k; K.begin(k); K.onland = () => { this.snd.play('land', .5); w.goal.wake(1); }; w.goal.reset(); w.goal.material.opacity = 1; w.setTrail(0xffffff, 0); w.ball.quaternion.identity(); w.placeBall([0, R, SPOT], [0, 0, 0], 0);
-    this.frames.length = 0; this.seen = 0; this.acc = 0; this.phase = 'ready'; this.pt = 0; this.real = 0; this.scale = 1; this.sentKick = false; this.shown = false; this.kb.on = false; this.kb.x = 0; this.kb.y = 1; this.kb.curve = 0; this.kb.t = null; this.told = null; this.sense = o.mode === 'save' && rand() < this.mods.sense; this.hitStop = 0; this.replay = null; w.dof = 0;
+    this.frames.length = 0; this.seen = 0; this.acc = 0; this.phase = 'ready'; this.pressed = false; this.pt = 0; this.real = 0; this.scale = 1; this.sentKick = false; this.shown = false; this.kb.on = false; this.kb.x = 0; this.kb.y = 1; this.kb.curve = 0; this.kb.t = null; this.told = null; this.sense = o.mode === 'save' && rand() < this.mods.sense; this.hitStop = 0; this.replay = null; w.dof = 0;
     this.target.visible = !!o.target; if (o.target) this.target.position.set(o.target.x, o.target.y, .02); this.cut = true; this.ui.stage(this, 'ready'); this.cine = o.cinematic; this.outcome = null; this.aimed = null; return new Promise((ok, no) => { this.resolve = ok; this.reject = no; });
   }
   get shooting() { return this.o?.mode === 'shoot'; }
   /* ---- input ---- */
-  press(p) { this.snd.unlock(); if (this.phase === 'ready' && this.shooting && this.pt > .25) this.start(); else if (this.phase === 'after' && this.pt > .4 || this.phase === 'celebrate' && this.pt > .3 || this.phase === 'replay' && this.pt > .3) this.skip = true; this.dragX = p.x; }
+  press(p) { this.snd.unlock(); if (this.phase === 'ready' && this.shooting) this.pressed = true; else if (this.phase === 'after' && this.pt > .4 || this.phase === 'celebrate' && this.pt > .3 || this.phase === 'replay' && this.pt > .3) this.skip = true; this.dragX = p.x; }
   start() { if (this.phase !== 'ready') return; this.phase = 'run'; this.pt = 0; this.ui.stage(this, 'run'); this.snd.play('whistle', .4); }
   drag(P) { if (this.phase === 'ready' && !this.shooting) { const p = P[P.length - 1]; this.k.x = clamp(this.k.x - (p.x - this.dragX) / p.w * 5, -.95, .95); this.dragX = p.x; } }
   flick(f) {
@@ -57,19 +57,19 @@ export class Stage {
   // The taker looking down at the goal, name and number to camera.
   lineup(who) { this.scene('back', who, 'idle'); }
   scene(shot, who, clip) {
-    const w = this.w; if (this.phase !== 'attract' || this.show?.shot !== shot) this.cut = true; this.phase = 'attract'; this.pen = null; this.target.visible = false; if (this.show?.clip !== clip || this.show?.shot !== shot) this.showAt = this.clock; this.show = {shot, clip}; const S = w.setStriker(who.body, who.kit, who.number, who.name); S.mood = {}; S.p.root.position.set(shot === 'hero' ? 0 : .1, 0, shot === 'hero' ? 7.2 : 12.4); S.p.root.rotation.y = shot === 'hero' ? .12 : Math.PI; w.stadium.colours(crowdColour(who.kit), w.keeper && shot === 'back' ? w.stadium.u.uAway.value : 0x2050b0);
+    const w = this.w; if (this.phase !== 'attract' || this.show?.shot !== shot) this.cut = true; this.phase = 'attract'; this.pen = null; this.target.visible = false; if (this.show?.clip !== clip || this.show?.shot !== shot) this.showAt = this.clock; this.show = {shot, clip}; const S = w.setStriker(who.body, who.kit, who.number, who.name); S.mood = {}; S.p.root.position.set(shot === 'hero' ? 0 : .1, 0, shot === 'hero' ? 7.2 : 12.4); S.p.root.rotation.y = shot === 'hero' ? clip === 'jumparound' ? .7 : .12 : Math.PI; w.stadium.colours(crowdColour(who.kit), w.keeper && shot === 'back' ? w.stadium.u.uAway.value : 0x2050b0);
     if (w.keeper) w.keeper.p.root.visible = shot === 'back' && !!w.keeper.k && !w.keeper.k.dive; w.stadium.open(false); w.goal.material.opacity = 1; w.goal.reset(); w.setTrail(0xffffff, 0); w.placeBall(shot === 'hero' ? [.62, R, 7.5] : [0, R, SPOT], [0, 0, 0], 0); this.in.clear();
   }
   #attract(real) {
     const w = this.w, S = w.striker, C = S.M.clips[this.show.clip], u = this.clock - this.showAt, por = w.portrait, hero = this.show.shot === 'hero'; this.clock += real; const up = this.show.clip === 'upset', t = up ? Math.min(1 + u * .7, C.dur - .05) : Math.abs((u * (this.show.clip === 'idle2' || this.show.clip === 'idle' ? .55 : .9) + C.dur) % (2 * C.dur) - C.dur) * .98 + .01, q = S.M.sample(this.show.clip, t), b = S.M.sample(this.show.clip, up ? 1 : .01).root;
-    S.rig.set({root: [(q.root[0] - b[0]) * .6, q.root[1], (q.root[2] - b[2]) * .6], q: q.q}, S.M.ref); if (hero && !up) S.rig.look([Math.sin(u * .31) * .9 + .3, 1.65, 4], .55); if (this.show.clip.startsWith('idle')) S.relax(.85); S.rig.fingers('l', .42, 0); S.rig.fingers('r', .42, 0); S.expression(real, up ? {sad: 1} : this.show.clip === 'jumparound' ? {shout: .9} : {}, this.clock); S.commit();
+    S.rig.set({root: [(q.root[0] - b[0]) * .6, q.root[1], (q.root[2] - b[2]) * .6], q: q.q}, S.M.ref); if (hero && !up) S.rig.look([Math.sin(u * .31) * .9 + .3, 1.65, 4], .55); if (this.show.clip.startsWith('idle')) { if (hero) S.stance(1, this.clock); else S.relax(.85); } S.rig.fingers('l', .42, 0); S.rig.fingers('r', .42, 0); S.expression(real, up ? {sad: 1} : this.show.clip === 'jumparound' ? {shout: .9} : {}, this.clock); S.commit();
     const d = Math.sin(u * .22) * .28; let P, L, F; if (hero) { P = por ? [.1 + d, 1.25, 11.6] : [-.55 + d, 1.18, 11.2]; L = por ? [0, .42, 7.2] : [-.95, 1.08, 7.2]; F = por ? 46 : 30; w.front = 1; w.dof = .7; w.focus = P[2] - 7.2; } else { P = por ? [.5 + d * .4, 1.9, 16.2] : [.95 + d * .5, 1.75, 16.4]; L = por ? [0, .55, 6] : [.05, .95, 6]; F = por ? 40 : 26; w.front = 1; w.dof = .3; w.focus = 4.2; }
     if (this.show.clip === 'jumparound' && hero) { L[1] += .12; F += 3; } this.#move(P, L, F, real, 3); w.view(this.cam.p, this.cam.l, this.cam.f); w.post.final.uniforms.focusFx.value = 0; w.mood = {cheer: this.show.clip === 'jumparound' ? 1 : 0, sad: 0, clap: .3, flash: this.show.clip === 'jumparound' ? 2 : .25}; this.snd.mix({crowd: .34}); w.render(real, real);
   }
   /* ---- main update ---- */
   tick(real) {
     if (this.paused) return; if (!this.opts?.shake) this.w.shake = 0; if (this.timer && (this.timer.left -= real) <= 0) { const t = this.timer; this.timer = this.reject = null; t.ok(); } if (this.phase === 'attract') return this.#attract(real); if (!this.pen) return; this.pt += real; this.real += real; const p = this.pen, w = this.w, tc = p.toContact; let s = 1;
-    if (this.phase === 'ready') { s = 0; this.clock += real; if (!this.shooting && this.pt > this.shoot.at) { p.taker = planTaker({level: this.o.level, rand: this.rand, keeperX: this.k.x}); this.start(); } }
+    if (this.phase === 'ready') { s = 0; this.clock += real; if (this.pressed && this.pt > .25) { this.pressed = false; this.start(); } if (!this.shooting && this.pt > this.shoot.at) { p.taker = planTaker({level: this.o.level, rand: this.rand, keeperX: this.k.x}); this.start(); } }
     if (this.phase === 'run') {
       // Time stretches over the last strides so you can watch the keeper and pick your moment.
       const f = this.mods.focus * lerp(1.12, .82, this.press01), slow = lerp(1, .30 / f, smooth((.62 - tc) / .16)); s = this.shooting ? p.flick ? .8 : slow : lerp(1, .62, smooth((.45 - tc) / .2));
@@ -129,7 +129,7 @@ export class Stage {
   // Choose a lens that always fits the goal, whatever the shape of the screen.
   fit(dist, width, min) { return Math.max(min, 2 * Math.atan(width / 2 / dist / this.w.camera.aspect) * 180 / Math.PI); }
   #camera(dt) {
-    const w = this.w, p = this.pen, b = p.ball.p, por = w.portrait; let P, L, F, rate = 5; w.stadium.open(!this.shooting && ['ready', 'run', 'flight', 'after'].includes(this.phase)); w.dof = .85; w.front = 0; w.focus = 24;
+    const w = this.w, p = this.pen, b = p.ball.p, por = w.portrait; let P, L, F, rate = 5; w.stadium.open(!this.shooting && ['ready', 'run', 'flight', 'after'].includes(this.phase)); w.dof = 1.3; w.front = 0; w.focus = 24;
     if (this.phase === 'celebrate') { // whoever won the duel gets the close-up
       const scorer = p.result === 'goal', a = scorer ? w.striker : w.keeper, e = a.p.root, q = a.rig.pos('spine_03'), c = Math.cos(e.rotation.y), s = Math.sin(e.rotation.y), x = e.position.x + q[0] * c + q[2] * s, z = e.position.z - q[0] * s + q[2] * c; const u = this.pt;
       const f = qrot(qaxis(0, 1, 0, e.rotation.y), qrot(a.rig.world('spine_02'), [0, 0, 1])), k = 1 / (Math.hypot(f[0], f[2]) || 1), fx = f[0] * k, fz = f[2] * k, far = 4.5 - u * .3;
