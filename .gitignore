@@ -1,0 +1,6 @@
+node_modules/
+
+# Proprietary/licensed assets: assemble locally from your own licensed kit.
+dist/game-assets/football-world.pack
+local-assets/
+.env

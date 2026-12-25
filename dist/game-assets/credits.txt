@@ -1,0 +1,22 @@
+Top Pen's packaged models and animations:
+3D Soccer Kit free sample by Coyotelikes, developer of Pitch Panic. Used and adapted under the included asset license.
+https://coyotelikes.itch.io/3d-soccer-kit
+Adaptations: kit colours, jersey numbers, goalkeeper rig/gloves, animation sequencing and original gameplay.
+Football stadium, Innerscene original model, CC0-1.0.
+https://www.innerscene.com/tools/library/3d-parts/football-stadium-f7b93967
+Stadium texture sizes optimized for browser performance.
+Three.js loaders and utilities: MIT, see vendor/THREE-LICENSE.txt.
+
+Football sound effects by JC Sounds (CC BY 4.0); see audio/CREDITS.txt.
+
+Striker soccer motion: Carnegie Mellon University Motion Capture Database, subject 10,
+trials 01, 02 and 05. Free for use in games under the CMU motion capture terms
+(https://mocap.cs.cmu.edu/). BVH conversion by Bruce Hahne, from
+https://github.com/una-dinosauria/cmu-mocap (see READMEFIRST.txt).
+Retargeted to the footballer rig, calibrated to the game's penalty spot;
+Panenka is an adapted animation, not a recorded Panenka.
+
+Graphics update: original generated photographic grass, fictional venue panoramas and
+foreground staff/supporter sprites. Procedural fabric/skin roughness, lighting,
+turf wear, flags and advertising artwork created for Top Pen's. Existing licensed
+footballer rig retained and enhanced; no purchased assets or borrowed club brands.

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#071419"><meta name="description" content="Top Pen's: a fast football penalty score attack. Aim, choose your technique, time your strike and beat your best."><title>Top Pen's</title><meta property="og:title" content="Top Pen's"><link rel="stylesheet" href="arcade.css?v=21"></head>
+<body>
+<div id="bootScreen" class="bootScreen" role="status" aria-live="polite">
+  <div class="bootGlow" aria-hidden="true"></div>
+  <div class="bootContent">
+    <div class="bootWordmark" aria-label="Top Pen's"><span>TOP</span><strong>PEN'S</strong></div>
+    <div class="bootLoading">
+      <div class="bootTrack" role="progressbar" aria-label="Game loading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="bootTrack"><div id="bootFill"></div></div>
+      <div class="bootDetails"><span id="bootPhase">Loading stadium…</span><b id="bootPercent">0%</b></div>
+      <button id="bootRetry" hidden>RETRY</button>
+    </div>
+  </div>
+</div>
+<main id="app" inert>
+  <header><div class="brand"><b>TOP <span>PEN'S</span></b></div><div class="header-actions"><button id="matchMode" class="modeLaunch" aria-label="Game modes, current Score attack">Score attack</button><button id="audio" class="icon" aria-label="Enable sound" title="Sound off"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4zM17 9l5 6m0-6-5 6"/></svg></button><button id="graphics" class="icon" aria-label="Graphics quality" title="Graphics quality"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16M9 3v6M15 9v6M9 15v6" fill="none" stroke-linecap="round"/></svg></button><button id="help" class="icon" aria-label="How to play" title="How to play">?</button></div></header>
+  <section id="arena" aria-label="Football penalty pitch">
+    <canvas id="worldCanvas" aria-hidden="true"></canvas>
+    <canvas id="pitch" aria-label="Tap or drag inside the goal to aim. Use the shoot button to charge power and release." tabindex="0"></canvas>
+    <div class="shade"></div>
+    <div class="hud">
+      <div class="hud-item"><div class="micro">SCORE</div><div id="score">0</div><div class="micro best">BEST <b id="best">0</b></div></div>
+      <div class="clock"><div class="micro" id="clockLabel">TIME LEFT</div><div id="clock">60<span>s</span></div><div class="timerTrack"><i id="timeBar"></i></div></div>
+      <div class="hud-item right"><div class="micro">MULTIPLIER</div><div id="combo">×1</div><div class="micro best" id="streakCount">0 IN A ROW</div><div id="lives" aria-label="3 chances left"><i></i><i></i><i></i></div><div id="fireStatus">0 / 5 FIRE</div><div id="heatMeter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+    </div>
+    <div id="duelBoard" hidden><div id="duelTurn">YOUR TURN</div><div class="duelRow"><b>YOU</b><span id="playerDots"></span></div><div class="duelRow"><b>CPU</b><span id="cpuDots"></span></div></div><div id="dailyBadge" hidden></div><div id="weatherBadge" hidden></div><div id="keeperBadge"><b><span id="keeperName">THE GAMBLER</span> <small id="keeperLevel">LV 1</small></b><span id="keeperHint">Guesses a side after the kick</span></div>
+    <div class="challenge" id="challenge" hidden>BEAT <b id="challengeName"></b> · <b id="challengeScore"></b> PTS</div>
+    <div id="replayHUD" hidden><div class="replayTop"><div><b><i></i> INSTANT REPLAY</b><span id="replayMeta"></span></div><button id="skipReplay">SKIP <span>›</span></button></div><div class="replayBottom"><span id="replayRate">SLOW MOTION · 0.66×</span><div><i id="replayProgress"></i></div></div></div>
+    <div id="pressureBanner" hidden aria-live="polite"><b id="pressureTitle"></b><span id="pressureDetail"></span></div>
+    <div id="specialBanner" hidden><b id="specialTitle"></b><span id="specialDetail"></span></div>
+    <div id="message" class="message" aria-live="polite"></div>
+    <button id="watchReplay" class="watchReplay" hidden>▶ Watch replay</button>
+    <div class="instructions" id="instructions"><b>TAP THE GOAL TO AIM</b><span>Then hold SHOOT and hit the gold for perfect timing</span></div>
+    
+    <div class="bottom"><span><i class="dot"></i> <b id="modeLabel">SCORE ATTACK</b></span><button id="venue" class="quiet" aria-label="Change venue, current Floodlit stadium">Floodlit</button><button id="weather" class="quiet" aria-label="Change weather, current Clear">Clear</button><button id="restart" class="quiet">Restart</button></div>
+    <div id="panel" class="overlay" hidden><div class="panel">
+      <div id="panelTag" class="tag">FULL TIME</div>
+      <h1 id="panelTitle">TIME'S UP</h1><div id="panelBody"></div>
+      <button class="primary" id="panelPlay">PLAY AGAIN</button>
+      <button class="secondary" id="panelShare">SHARE CHALLENGE</button>
+      <button class="subbutton" id="panelClose">Back to pitch</button>
+    </div></div>
+  </section>
+  <section id="controlDeck" aria-label="Penalty controls">
+    <div class="techniqueControl">
+      <div class="deckLabel">SHOT TYPE <span id="techDesc">Fast &amp; powerful</span></div>
+      <div class="techniques" role="group" aria-label="Shot technique">
+        <button class="shotType chosen" data-type="driven" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="m13 2-9 12h7l-1 8 10-12h-7z"/></svg>Driven</button>
+        <button class="shotType" data-type="finesse" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 20c0-11 10-16 16-16m-6-2 6 2-2 6" fill="none"/></svg>Finesse</button>
+        <button class="shotType" data-type="panenka" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 17C7 2 17 2 20 17M15 13l5 4 2-6" fill="none"/></svg>Panenka</button>
+        <button class="shotType" data-type="knuckle" aria-pressed="false" aria-label="Knuckleball"><svg viewBox="0 0 24 24"><path d="M3 17c3-8 5 5 8-3s4 2 10-8m-6 1 6-1-1 6" fill="none"/></svg>Knuckle</button>
+      </div>
+    </div>
+    <div class="curveControl">
+      <div class="deckLabel">CURVE <span id="curveVal">STRAIGHT</span></div>
+      <div class="curveButtons">
+        <button id="curveLeft" class="curveBtn" aria-label="Hold to add left curve"><svg viewBox="0 0 24 24"><path d="M20 19c0-9-7-13-15-13m5-5L5 6l5 5" fill="none"/></svg><span>LEFT</span></button>
+        <button id="curveZero" class="curveZero" aria-label="Reset curve">0</button>
+        <button id="curveRight" class="curveBtn" aria-label="Hold to add right curve"><svg viewBox="0 0 24 24"><path d="M4 19c0-9 7-13 15-13m-5-5 5 5-5 5" fill="none"/></svg><span>RIGHT</span></button>
+      </div>
+    </div>
+    <div class="shootControl">
+      <div class="deckLabel powerLabel"><span id="shotLabel">POWER</span><b id="shotPower">0%</b></div>
+      <div class="newPower" id="newPower" role="meter" aria-label="Shot power" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <i id="powerZone"></i><i id="powerSweet"></i><i id="powerFill"></i><i id="powerNeedle"></i>
+      </div>
+      <button id="shoot" class="shootButton" aria-label="Hold to shoot, hit the gold for perfect timing"><span id="shootText">HOLD TO SHOOT</span><small id="shootSub">RELEASE IN GREEN</small></button>
+    </div>
+  </section>
+  <section id="keeperDeck" aria-label="Goalkeeper controls" hidden>
+    <div class="keeperStatus"><b>YOUR GLOVES</b><div id="defensePrompt">READ THE RUN-UP</div><div class="keeperTiming" aria-hidden="true"><i id="defenseProgress"></i></div><div id="defenseHint">Hold to move. Tap a save zone at the kick.</div>
+      <div class="keeperMoves"><button id="moveLeft" aria-label="Hold to move goalkeeper left">◀ MOVE</button><button id="moveRight" aria-label="Hold to move goalkeeper right">MOVE ▶</button></div>
+    </div>
+    <div class="saveRow" role="group" aria-label="Choose save direction and height">
+      <button class="saveZone" data-dir="-1" data-high="1"><strong>↖</strong>HIGH LEFT</button>
+      <button class="saveZone" data-dir="0" data-high="1"><strong>↑</strong>HIGH CENTRE</button>
+      <button class="saveZone" data-dir="1" data-high="1"><strong>↗</strong>HIGH RIGHT</button>
+      <button class="saveZone" data-dir="-1" data-high="0"><strong>↙</strong>LOW LEFT</button>
+      <button class="saveZone" data-dir="0" data-high="0"><strong>↓</strong>LOW CENTRE</button>
+      <button class="saveZone" data-dir="1" data-high="0"><strong>↘</strong>LOW RIGHT</button>
+    </div>
+  </section>
+</main><script type="module" src="arcade.js?v=21"></script></body></html>
