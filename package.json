@@ -1,1 +1,11 @@
-{"name":"last-minute-3d","version":"1.0.0","type":"module","private":true,"dependencies":{"three":"0.188.0"}}
+{
+  "name": "top-pens",
+  "version": "2.0.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "python3 -m http.server 8000 --directory dist",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {"three": "0.188.0"}
+}
