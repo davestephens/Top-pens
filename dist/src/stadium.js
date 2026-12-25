@@ -25,37 +25,37 @@ function sweep(path, profile, uvScale = 1) {
 const BRANDS = [['TOP PENS', '#d4ff30', '#0a0f1c'], ['VOLTARA', '#ffffff', '#e0242c'], ['NORDVIK AIR', '#ffffff', '#0b4fd6'], ['kestrel.', '#101010', '#ffb700'], ['ONE KICK', '#0a0f1c', '#d4ff30'], ['HALDEN WATCHES', '#e8d9b0', '#10231c'], ['PULSE+', '#ffffff', '#6a1be0'], ['MERIDIAN BANK', '#0d2a4d', '#dfe8f2']];
 
 export const CONDITIONS = {
-  night:  {label: 'Floodlit night', sky: [0x05070f, 0x141c30], haze: 0x1a2436, fog: .0042, key: [0xf2f6ff, 3.3], fill: [0xdfe9ff, 1.15], hemi: [0x9db4dc, 0x2b3d22, .42], env: .60, crowd: .55, lamps: 1, wet: 0, rain: 0, exposure: 1.02, keyPos: [-15, 27, 30]},
-  dusk:   {label: 'Golden hour', sky: [0x274a86, 0xffa564], haze: 0xc98a68, fog: .0030, key: [0xffc78a, 3.6], fill: [0xb9cfff, .75], hemi: [0xa9bfe8, 0x4a4630, .75], env: .75, crowd: .72, lamps: .55, wet: 0, rain: 0, exposure: .98, keyPos: [-30, 15, 22]},
-  rain:   {label: 'Rain', sky: [0x080b12, 0x1c232e], haze: 0x27313d, fog: .0085, key: [0xeaf1ff, 2.9], fill: [0xd3e0f5, 1.05], hemi: [0x93a6c2, 0x25331f, .45], env: .72, crowd: .46, lamps: 1.1, wet: 1, rain: 1, exposure: 1.05, keyPos: [-15, 27, 30]},
-  day:    {label: 'Afternoon', sky: [0x2f74c9, 0xb9d6ee], haze: 0xb4cde2, fog: .0022, key: [0xfff3df, 4.3], fill: [0xbfd6ff, .55], hemi: [0xbdd7ff, 0x54683a, 1.05], env: .85, crowd: .95, lamps: 0, wet: 0, rain: 0, exposure: .88, keyPos: [17, 30, 20]}
+  night:  {label: 'Floodlit night', sky: [0x05070f, 0x141c30], haze: 0x1a2436, fog: .0042, key: [0xf4f7ff, 3.9], fill: [0xdfe9ff, 1.3], hemi: [0x9db4dc, 0x2b3d22, .42], env: .62, crowd: .46, lamps: 1, wet: 0, rain: 0, exposure: 1.10, keyPos: [-15, 27, 30]},
+  dusk:   {label: 'Golden hour', sky: [0x274a86, 0xffa564], haze: 0xc98a68, fog: .0030, key: [0xffc78a, 3.6], fill: [0xb9cfff, .75], hemi: [0xa9bfe8, 0x4a4630, .75], env: .75, crowd: .60, lamps: .55, wet: 0, rain: 0, exposure: .98, keyPos: [-30, 15, 22]},
+  rain:   {label: 'Rain', sky: [0x080b12, 0x1c232e], haze: 0x27313d, fog: .0085, key: [0xeaf1ff, 2.9], fill: [0xd3e0f5, 1.05], hemi: [0x93a6c2, 0x25331f, .45], env: .72, crowd: .40, lamps: 1.1, wet: 1, rain: 1, exposure: 1.05, keyPos: [-15, 27, 30]},
+  day:    {label: 'Afternoon', sky: [0x2f74c9, 0xb9d6ee], haze: 0xb4cde2, fog: .0022, key: [0xfff3df, 4.3], fill: [0xbfd6ff, .55], hemi: [0xbdd7ff, 0x54683a, 1.05], env: .85, crowd: .82, lamps: 0, wet: 0, rain: 0, exposure: .88, keyPos: [17, 30, 20]}
 };
 
 export class Stadium {
-  constructor() { this.group = new THREE.Group(); this.u = {uTime: {value: 0}, uCheer: {value: 0}, uSad: {value: 0}, uClap: {value: 0}, uHush: {value: 0}, uLight: {value: .6}, uFlash: {value: 0}, uHome: {value: new THREE.Color(0xc8102e)}, uAway: {value: new THREE.Color(0x2050b0)}}; }
+  constructor() { this.group = new THREE.Group(); this.u = {uTime: {value: 0}, uCheer: {value: 0}, uSad: {value: 0}, uClap: {value: 0}, uHush: {value: 0}, uLight: {value: .6}, uFlash: {value: 0}, uCut: {value: -1e4}, uHome: {value: new THREE.Color(0xc8102e)}, uAway: {value: new THREE.Color(0x2050b0)}}; }
   async load(density = 1) {
     const path = ring(176), G = this.group, std = o => new THREE.MeshStandardMaterial({roughness: .95, side: THREE.DoubleSide, ...o});
     // Concrete steps with seats painted in; the crowd covers most of it.
     const sc = canvas(128, 128), x = sc.getContext('2d'); x.fillStyle = '#4b5058'; x.fillRect(0, 0, 128, 128); x.fillStyle = '#23272e'; x.fillRect(0, 96, 128, 32); x.fillStyle = '#8f1f2b'; for (let i = 0; i < 4; i++) { x.fillRect(i * 32 + 3, 30, 26, 44); x.fillStyle = i % 2 ? '#8f1f2b' : '#7c1a25'; }
     const seats = canvasTexture(sc, {repeat: true, aniso: 4}); seats.repeat.set(.5, 1.1); this.seatMat = std({map: seats});
     const wall = std({color: 0x161b24}), conc = std({color: 0x3a3f47}), under = std({color: 0x1d222b, roughness: .8});
-    const add = (g, m) => { const o = new THREE.Mesh(g, m); G.add(o); return o; };
+    this.near = []; this.plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 1e4); const add = (g, m) => { if (!m.isShaderMaterial) m.clippingPlanes = [this.plane]; const o = new THREE.Mesh(g, m); G.add(o); return o; };
     add(sweep(path, [[0, 0], [0, 1.25], [1.2, 1.3]]), wall); add(sweep(path, [[1.2, 1.3], [17, 9.4]]), this.seatMat); add(sweep(path, [[17, 9.4], [17, 12.2], [14.5, 12.4], [14.5, 13.5]]), conc);
     add(sweep(path, [[14.5, 13.0], [34, 28]]), this.seatMat); add(sweep(path, [[34, 28], [34, 37]]), conc);
     add(sweep(path, [[35, 36], [9, 33.2]]), under); add(sweep(path, [[35, 38], [8.6, 34.6], [8.6, 33.0]]), std({color: 0xaab2bd, roughness: .5, metalness: .3}));
     // Roof trusses.
     const truss = new THREE.InstancedMesh(new THREE.BoxGeometry(.35, .7, 26), std({color: 0x59616d, metalness: .4, roughness: .6}), 44), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0);
-    for (let i = 0; i < 44; i++) { const p = path[i * 4]; Q.setFromAxisAngle(UP, Math.atan2(p.nx, p.nz)); M.compose(new THREE.Vector3(p.x + p.nx * 22, 34.0, p.z + p.nz * 22), Q, new THREE.Vector3(1, 1, 1)); truss.setMatrixAt(i, M); } G.add(truss);
+    for (let i = 0; i < 44; i++) { const p = path[i * 4]; Q.setFromAxisAngle(UP, Math.atan2(p.nx, p.nz)); M.compose(new THREE.Vector3(p.x + p.nx * 22, 34.0, p.z + p.nz * 22), Q, new THREE.Vector3(1, 1, 1)); truss.setMatrixAt(i, M); } truss.material.clippingPlanes = [this.plane]; G.add(truss);
     // Floodlights along the roof edge.
     this.lampMat = new THREE.MeshBasicMaterial({color: 0xffffff}); const lamps = new THREE.InstancedMesh(new THREE.BoxGeometry(1.7, .5, .28), this.lampMat, 176); let li = 0;
-    path.forEach((p, i) => { if (i % 8 > 4) return; Q.setFromAxisAngle(UP, Math.atan2(p.nx, p.nz)); M.compose(new THREE.Vector3(p.x + p.nx * 8.3, 33.1, p.z + p.nz * 8.3), Q, new THREE.Vector3(1, 1, 1)); lamps.setMatrixAt(li++, M); }); lamps.count = li; G.add(lamps); this.lamps = lamps;
+    path.forEach((p, i) => { if (i % 8 > 4) return; Q.setFromAxisAngle(UP, Math.atan2(p.nx, p.nz)); M.compose(new THREE.Vector3(p.x + p.nx * 8.3, 33.1, p.z + p.nz * 8.3), Q, new THREE.Vector3(1, 1, 1)); lamps.setMatrixAt(li++, M); }); lamps.count = li; this.lampMat.clippingPlanes = [this.plane]; G.add(lamps); this.lamps = lamps;
     // Fascia ribbon board and pitch-side LED boards share one scrolling texture.
     const bw = 2048, bc = canvas(bw, 128), b = bc.getContext('2d'); let bx = 0; const cell = bw / BRANDS.length;
     for (const [t, fg, bg] of BRANDS) { b.fillStyle = bg; b.fillRect(bx, 0, cell + 1, 128); b.fillStyle = fg; b.font = '900 58px "Arial Black","Helvetica Neue",Arial,sans-serif'; b.textAlign = 'center'; b.textBaseline = 'middle'; b.fillText(t, bx + cell / 2, 68, cell - 34); bx += cell; }
     this.boardTex = canvasTexture(bc, {repeat: true, aniso: 16}); this.boardMat = new THREE.MeshBasicMaterial({map: this.boardTex, color: new THREE.Color(1.15, 1.15, 1.15)});
     this.boardMat.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n vec2 led = abs(fract(vMapUv * vec2(1024., 64.)) - .5); float ld = length(fwidth(vMapUv * vec2(1024., 64.))); diffuseColor.rgb *= mix(1.25 - 1.1 * smoothstep(.25, .5, max(led.x, led.y)), 1., smoothstep(.3, 1.2, ld));'); };
-    const board = (len, x, z, ry) => { const g = new THREE.PlaneGeometry(len, .95), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * len / 32); const o = add(g, this.boardMat); o.position.set(x, .5, z); o.rotation.y = ry; const k = add(new THREE.BoxGeometry(len, 1.0, .18), wall); k.position.set(x - Math.sin(ry) * .11, .5, z - Math.cos(ry) * .11); k.rotation.y = ry; };
-    board(30, -20.2, -5.2, 0); board(30, 20.2, -5.2, 0); board(10.2, 0, -5.6, 0); board(104, -38.4, 52, Math.PI / 2); board(104, 38.4, 52, -Math.PI / 2); board(74, 0, 110.4, Math.PI);
+    const board = (len, x, z, ry) => { const g = new THREE.PlaneGeometry(len, .95), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, (uv.getX(i) * len + (ry ? 0 : x - len / 2 + 64)) / 32); const o = add(g, this.boardMat); o.position.set(x, .5, z); o.rotation.y = ry; const k = add(new THREE.BoxGeometry(len, 1.0, .18), wall); k.position.set(x - Math.sin(ry) * .11, .5, z - Math.cos(ry) * .11); k.rotation.y = ry; if (z < 0) this.near.push(o, k); };
+    board(70, 0, -5.4, 0); board(104, -38.4, 52, Math.PI / 2); board(104, 38.4, 52, -Math.PI / 2); board(74, 0, 110.4, Math.PI);
     const rib = sweep(path, [[14.42, 13.45], [14.42, 12.45]], 1 / 40), ru = rib.attributes.uv, half = ru.count / 2; for (let i = 0; i < ru.count; i++) ru.setXY(i, ru.getX(i), i < half ? 1 : 0); add(rib, this.boardMat);
     // Tunnel photographers' row and dugouts would sit outside the frame; stewards stand behind the goal instead.
     await this.#crowd(density); this.#sky(); this.#flags(); return this;
@@ -69,7 +69,7 @@ export class Stadium {
     const g = new THREE.InstancedBufferGeometry(), w = 1.416, h = 2.36; g.setAttribute('position', new THREE.Float32BufferAttribute([-w / 2, 0, 0, w / 2, 0, 0, w / 2, h, 0, -w / 2, h, 0], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2)); g.setIndex([0, 1, 2, 0, 2, 3]);
     g.setAttribute('aPos', new THREE.InstancedBufferAttribute(new Float32Array(P), 3)); g.setAttribute('aSeed', new THREE.InstancedBufferAttribute(new Float32Array(S), 4)); g.instanceCount = P.length / 3; this.count = g.instanceCount;
     const m = new THREE.ShaderMaterial({uniforms: {...this.u, map: {value: map}, mask: {value: mask}, ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog)}, fog: true, side: THREE.DoubleSide, alphaToCoverage: true,
-      vertexShader: `attribute vec3 aPos; attribute vec4 aSeed; varying vec2 vUv; varying vec3 vTint; varying float vShade; varying vec3 vSeed; uniform float uTime,uCheer,uSad,uClap,uHush; uniform vec3 uHome,uAway;
+      vertexShader: `attribute vec3 aPos; attribute vec4 aSeed; varying vec2 vUv; varying vec3 vTint; varying float vShade; varying vec3 vSeed; uniform float uTime,uCheer,uSad,uClap,uHush,uCut; uniform vec3 uHome,uAway;
       #include <common>
       #include <fog_pars_vertex>
       void main(){ float s = aSeed.x, t = uTime * (1.6 + s * .9) + s * 40.; float cheer = mix(uCheer, uSad, aSeed.z), sad = mix(uSad, uCheer, aSeed.z);
@@ -79,8 +79,8 @@ export class Stadium {
         vUv = (vec2(col, 3. - pose) + uv * vec2(aSeed.w > .5 ? 1. : 1., 1.) * .996 + .002) / vec2(10., 4.);
         vec3 p = aPos; p.y += hop; vec2 dir = normalize(cameraPosition.xz - p.xz); vec3 right = vec3(dir.y, 0., -dir.x); float lean = sin(t * .7) * .03; float flip = aSeed.w > .5 ? -1. : 1.;
         p += right * (position.x * flip + lean * position.y) * (.94 + .12 * s); p.y += position.y * (.94 + .12 * s);
-        float f = fract(s * 17.3 + aSeed.y * 5.1); vec3 fan = mix(uHome, uAway, aSeed.z); vTint = f < .60 ? fan : f < .72 ? vec3(.75) : f < .84 ? vec3(.05,.055,.07) : f < .92 ? vec3(.12,.16,.26) : vec3(.35,.30,.24); vTint = mix(vec3(dot(vTint, vec3(.33))), vTint, .84) * (.45 + .6 * fract(s * 91.7));
-        vShade = (.45 + .55 * uv.y) * mix(1.08, .50, smoothstep(2., 27., aPos.y)) * (.86 + .28 * aSeed.y); vSeed = vec3(s, aSeed.y, aSeed.w); vec4 mvPosition = viewMatrix * vec4(p, 1.); gl_Position = projectionMatrix * mvPosition;
+        float f = fract(s * 17.3 + aSeed.y * 5.1); vec3 fan = mix(uHome, uAway, aSeed.z); vTint = f < .46 ? fan : f < .64 ? vec3(.75)  : f < .80 ? vec3(.05,.055,.07) : f < .90 ? vec3(.12,.16,.26) : vec3(.35,.30,.24); vTint = mix(vec3(dot(vTint, vec3(.33))), vTint, .76) * (.45 + .6 * fract(s * 91.7));
+        vShade = (.45 + .55 * uv.y) * mix(1.08, .50, smoothstep(2., 27., aPos.y)) * (.86 + .28 * aSeed.y); vSeed = vec3(s, aSeed.y, aSeed.w); if (aPos.z < uCut) p = vec3(0., -99., 0.); vec4 mvPosition = viewMatrix * vec4(p, 1.); gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }`,
       fragmentShader: `uniform sampler2D map, mask; uniform float uLight, uFlash, uTime; varying vec2 vUv; varying vec3 vTint, vSeed; varying float vShade;
@@ -88,7 +88,7 @@ export class Stadium {
       #include <fog_pars_fragment>
       void main(){ vec4 c = texture2D(map, vUv); if (c.a < .35) discard; float k = texture2D(mask, vUv).r; vec3 rgb = mix(c.rgb, vTint * (.35 + .75 * c.r), k) * vShade * uLight;
         gl_FragColor = vec4(rgb, smoothstep(.3, .7, c.a));
-        float tick = floor(uTime * 9. + vSeed.y * 9.); float fl = step(1. - uFlash * .02, fract(sin(tick * 12.9898 + vSeed.x * 78.233) * 43758.5453)); vec2 cell = fract(vUv * vec2(10., 4.)); gl_FragColor.rgb += fl * exp(-dot(cell - vec2(.5,.66), cell - vec2(.5,.66)) * 160.) * vec3(9., 9.5, 10.);
+        float tick = floor(uTime * 9. + vSeed.y * 9.); float fl = step(1. - uFlash * .006, fract(sin(tick * 12.9898 + vSeed.x * 78.233) * 43758.5453)); vec2 cell = fract(vUv * vec2(10., 4.)); gl_FragColor.rgb += fl * exp(-dot(cell - vec2(.5,.66), cell - vec2(.5,.66)) * 60.) * vec3(4., 4.3, 4.8);
         #include <fog_fragment>
       }`});
     const mesh = this.crowd = new THREE.Mesh(g, m); mesh.frustumCulled = false; this.group.add(mesh);
@@ -98,11 +98,11 @@ export class Stadium {
     for (let i = 0; i < N; i++) { const away = i % 6 === 5, u = r(); A.push(away ? 28 + u * 9 : (u - .5) * 46, 3.3 + r() * 5, -13 - r() * 9, r() * 10); C.push(away ? 1 : 0, r()); }
     g.setAttribute('aAt', new THREE.InstancedBufferAttribute(new Float32Array(A), 4)); g.setAttribute('aKind', new THREE.InstancedBufferAttribute(new Float32Array(C), 2));
     const m = new THREE.ShaderMaterial({uniforms: {...this.u, ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog)}, fog: true, side: THREE.DoubleSide,
-      vertexShader: `attribute vec4 aAt; attribute vec2 aKind; uniform float uTime,uCheer,uClap; varying vec2 vU,vK; varying float vS;
+      vertexShader: `attribute vec4 aAt; attribute vec2 aKind; uniform float uTime,uCheer,uClap,uCut; varying vec2 vU,vK; varying float vS;
       #include <common>
       #include <fog_pars_vertex>
       void main(){ vU = uv; vK = aKind; float e = .35 + uCheer + uClap * .4, t = uTime * (2.2 + aKind.y) + aAt.w; vec3 p = position; float k = uv.x; p.z += sin(k * 6. - t * 2.4) * .16 * k; p.y += sin(k * 4. - t * 1.9) * .10 * k; float a = sin(t) * .45 * e; p.xy = mat2(cos(a), sin(a), -sin(a), cos(a)) * (p.xy + vec2(.95, 1.1)); vS = .8 + .3 * cos(k * 6. - t * 2.4);
-        vec4 mvPosition = viewMatrix * vec4(p + aAt.xyz, 1.); gl_Position = projectionMatrix * mvPosition;
+        vec4 mvPosition = viewMatrix * vec4(aAt.z < uCut ? vec3(0., -99., 0.) : p + aAt.xyz, 1.); gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }`,
       fragmentShader: `uniform vec3 uHome,uAway; uniform float uLight; varying vec2 vU,vK; varying float vS;
@@ -123,6 +123,8 @@ export class Stadium {
   condition(c) {
     this.skyU.top.value.set(c.sky[0]); this.skyU.low.value.set(c.sky[1]); this.u.uLight.value = c.crowd; const l = c.lamps; this.lampMat.color.setRGB(.25 + 7.5 * l, .27 + 7.9 * l, .3 + 8.6 * l); this.seatMat.color.setScalar(.35 + c.crowd * .6);
   }
+  // Lift out the stand behind the goal so a camera can sit where it would be.
+  open(on) { this.plane.constant = on ? 9 : 1e4; this.u.uCut.value = on ? -9 : -1e4; for (const m of this.near) m.visible = !on; }
   colours(home, away) { this.u.uHome.value.set(home); this.u.uAway.value.set(away); }
   // Ease the crowd between moods set by the match.
   update(dt, mood) {

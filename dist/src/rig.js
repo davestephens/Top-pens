@@ -55,6 +55,7 @@ export function blend(a, b, t, mask) {
 export function turn(p, yaw, pivot = [0, 0, 0]) {
   const r = qaxis(0, 1, 0, yaw); return {root: add(qrot(r, sub(p.root, pivot)), pivot), q: {...p.q, pelvis: qmul(r, p.q.pelvis)}};
 }
+export const SETTLE = {drop: .18, inward: .024, down: .005};
 export const UPPER = {spine_01: .35, spine_02: .7, spine_03: 1, neck_01: 1, head: 1, clavicle_l: 1, clavicle_r: 1, upperarm_l: 1, upperarm_r: 1, lowerarm_l: 1, lowerarm_r: 1, hand_l: 1, hand_r: 1};
 export const ARMS = {clavicle_l: 1, clavicle_r: 1, upperarm_l: 1, upperarm_r: 1, lowerarm_l: 1, lowerarm_r: 1, hand_l: 1, hand_r: 1};
 
@@ -123,5 +124,12 @@ export class Rig {
   apply(bones) {
     bones.pelvis.position.set(...this.root);
     for (let i = 1; i < this.names.length; i++) bones[this.names[i]].quaternion.set(...this.q[i]);
+    // Shoulders settle as the arms come down; skinning alone leaves them square and wide.
+    const up = qrot(this.world('spine_03'), [0, 1, 0]);
+    for (const [s, g] of [['l', 1], ['r', -1]]) {
+      const low = Math.max(0, -dot(norm(sub(this.pos(`lowerarm_${s}`), this.pos(`upperarm_${s}`))), up)), a = this.at[`upperarm_${s}`], C = this.q[this.at[`clavicle_${s}`]], N = qaxis(0, 0, 1, -g * SETTLE.drop * low), arm = bones[`upperarm_${s}`];
+      arm.userData.at ||= arm.position.toArray(); arm.position.fromArray(add(arm.userData.at, [-g * SETTLE.inward * low, -SETTLE.down * low, 0]));
+      bones[`clavicle_${s}`].quaternion.set(...qmul(N, C)); arm.quaternion.set(...qmul(qmul(qinv(C), qmul(qinv(N), C)), this.q[a]));
+    }
   }
 }

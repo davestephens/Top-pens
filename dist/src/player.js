@@ -4,11 +4,11 @@ import {loadPack, loadTexture, canvas, canvasTexture, normalFromHeight} from './
 
 // Each entry is a body with its own face, build, hair and skin.
 export const CAST = {
-  f1: {skin: 'young_lightskinned_male_diffuse3', hair: 'short02', eye: 'brown', brow: 'eyebrow010', hairColor: 0x4a3020},
-  f2: {skin: 'young_darkskinned_male_diffuse', hair: 'short01', eye: 'brown', brow: 'eyebrow006', hairColor: 0x15110f},
+  f1: {skin: 'young_lightskinned_male_diffuse3', hair: 'short04', buzz: true, eye: 'brown', brow: 'eyebrow010', hairColor: 0x3a281c},
+  f2: {skin: 'young_darkskinned_male_diffuse', hair: 'short01', eye: 'brown', brow: 'eyebrow006', hairColor: 0x15110f, tone: [1.5, 1.42, 1.38]},
   f3: {skin: 'young_lightskinned_male_diffuse2', hair: 'short04', eye: 'brownlight', brow: 'eyebrow009', hairColor: 0x1c1512},
   k1: {skin: 'middleage_lightskinned_male_diffuse2', hair: 'short04', eye: 'grey', brow: 'eyebrow001', hairColor: 0x5b432c, keeper: true},
-  k2: {skin: 'middleage_darkskinned_male_diffuse', hair: 'short01', eye: 'brown', brow: 'eyebrow006', hairColor: 0x120f0e, keeper: true}
+  k2: {skin: 'middleage_darkskinned_male_diffuse', hair: 'short01', buzz: true, eye: 'brown', brow: 'eyebrow006', hairColor: 0x120f0e, keeper: true}
 };
 
 export const FACES = ['shout', 'grit', 'sad', 'blink'];
@@ -40,8 +40,14 @@ function sharedMaps() {
 }
 
 // Approximate light bleeding through skin: shadow edges stay warm rather than going grey.
-function skinShader(m) {
+// Skin scatters light, and carries a soft shadow of cropped hair so the hairline never looks stuck on.
+function skinShader(m, hair) {
   m.onBeforeCompile = s => {
+    s.uniforms.uHair = {value: new THREE.Color(hair)};
+    s.vertexShader = 'attribute float aScalp; varying float vScalp; varying vec3 vRest;\n' + s.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n vScalp = aScalp; vRest = position;');
+    s.fragmentShader = 'uniform vec3 uHair; varying float vScalp; varying vec3 vRest;\n' + s.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+  vec3 hc = floor(vRest * 1100.); float stub = fract(sin(dot(hc, vec3(12.9898, 78.233, 37.719))) * 43758.5453); float scalp = smoothstep(.08, .85, vScalp + (stub - .5) * .30);
+  diffuseColor.rgb = mix(diffuseColor.rgb, uHair * (.55 + .5 * stub), scalp * .90);`);
     s.fragmentShader = s.fragmentShader.replace('#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>
 void RE_Direct_Skin(const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight) {
   RE_Direct_Physical(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
@@ -153,6 +159,7 @@ export async function loadBody(id) {
     g.setAttribute('skinIndex', new THREE.BufferAttribute(pack.array(m.si), 4));
     g.setAttribute('skinWeight', new THREE.BufferAttribute(pack.array(m.sw), 4, true));
     g.setIndex(new THREE.BufferAttribute(pack.array(m.i), 1));
+    if (m.scalp) g.setAttribute('aScalp', new THREE.BufferAttribute(pack.array(m.scalp), 1, true));
     if (m.mo) {
       g.morphTargetsRelative = true;
       g.morphAttributes.position = FACES.map(k => {
@@ -181,14 +188,14 @@ export class Player {
       const m = new THREE.SkinnedMesh(g, this.materials[name]); m.name = name;
       m.bind(this.skeleton, new THREE.Matrix4()); m.frustumCulled = false;
       m.castShadow = !['eyes', 'brows', 'lashes', 'teeth'].includes(name); m.receiveShadow = true;
-      if (name === 'hair') m.renderOrder = 2;
+      if (name === 'hair') { m.renderOrder = 2; if (body.cast.buzz) continue; }
       this.root.add(m); this.meshes[name] = m;
     }
   }
   #materials() {
     const {knit, pores, rib} = sharedMaps(), {maps, cast} = this.body, S = o => new THREE.MeshStandardMaterial(o), rep = (t, r, ry = r) => { const k = t.clone(); k.repeat.set(r, ry); k.needsUpdate = true; return k; };
     const cloth = o => clothShader(S({roughness: .82, side: THREE.DoubleSide, normalMap: rep(knit, 52), normalScale: new THREE.Vector2(.2, .2), ...o}));
-    const skin = skinShader(S({map: maps.skin, roughness: .52, normalMap: rep(pores, 22), normalScale: new THREE.Vector2(.28, .28)}));
+    const skin = skinShader(S({map: maps.skin, roughness: .52, normalMap: rep(pores, 22), normalScale: new THREE.Vector2(.28, .28), }), cast.hairColor); if (cast.tone) skin.color.setRGB(...cast.tone);
     const boots = S({map: maps.boot, roughness: .38, metalness: 0});
     this.bootColors = {main: {value: new THREE.Color(0xff4a1c)}, accent: {value: new THREE.Color(0xffffff)}};
     boots.onBeforeCompile = s => {

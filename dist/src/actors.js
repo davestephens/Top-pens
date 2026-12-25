@@ -17,6 +17,8 @@ class Actor {
   }
   // Point a hand: fingers along dir, palm facing n.
   aimHand(s, dir, n, w = 1) { const h = this.hand[s], q = qbasis(h.fwd, h.palm, norm(dir), norm(n)); this.rig.setWorld(`hand_${s}`, w < 1 ? qnlerp(this.rig.world(`hand_${s}`), q, w) : q); }
+  // Let the hands hang, palms towards the thighs.
+  relax(w) { const f = qrot(this.rig.world('pelvis'), [0, 0, 1]), side = qrot(this.rig.world('pelvis'), [1, 0, 0]); for (const [s, g] of [['l', 1], ['r', -1]]) this.aimHand(s, norm(add(add([0, -1, 0], f, .22), side, g * .06)), norm(add(scale(side, -g), f, -.25)), w); }
   expression(dt, goal, time) {
     for (const k of ['shout', 'grit', 'sad']) this.mood[k] = lerp(this.mood[k] || 0, goal[k] || 0, 1 - Math.exp(-dt * 7));
     if (time > this.blinkAt + .16) this.blinkAt = time + 1.6 + (Math.sin(time * 77) + 1) * 1.6; const b = (time - this.blinkAt) / .16; this.p.face({...this.mood, blink: b > 0 && b < 1 ? Math.sin(b * Math.PI) : 0});
@@ -53,6 +55,7 @@ export class Striker extends Actor {
       pose = blend(a.from, g.pose, smooth(u / .42));
     }
     r.set(pose, this.M.ref); if (look) r.look(look, lookW * (tc < .25 && tc > -.35 ? 1 : .8));
+    if (go < .3) this.relax(.85 * (1 - smooth(go / .3)));
     if (arms) arms(r, smooth((pen.t - this.after.t) / .5));
     r.fingers('l', fingers, spread); r.fingers('r', fingers, spread); this.expression(dt, face, time); this.commit();
   }

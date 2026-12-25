@@ -19,7 +19,7 @@ export const QUALITY = {
 
 export class World {
   constructor(el, quality = 'high') {
-    const r = this.renderer = new THREE.WebGLRenderer({canvas: el, antialias: false, powerPreference: 'high-performance', stencil: false}); r.toneMapping = THREE.NoToneMapping; r.outputColorSpace = THREE.LinearSRGBColorSpace; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.info.autoReset = true;
+    const r = this.renderer = new THREE.WebGLRenderer({canvas: el, antialias: false, powerPreference: 'high-performance', stencil: false}); r.toneMapping = THREE.NoToneMapping; r.outputColorSpace = THREE.LinearSRGBColorSpace; r.localClippingEnabled = true; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.info.autoReset = true;
     this.scene = new THREE.Scene(); this.scene.fog = new THREE.FogExp2(0, .004); this.camera = new THREE.PerspectiveCamera(40, 1, .08, 600); this.post = new Post(r); this.time = 0; this.mood = {}; this.q = QUALITY[quality]; this.qname = quality; this.shake = 0; this.focus = 8; this.dof = 0;
     const light = (size) => { const l = new THREE.DirectionalLight(0xffffff, 1), c = l.shadow.camera; l.castShadow = true; l.shadow.mapSize.set(size, size); c.left = -9; c.right = 9; c.top = 13; c.bottom = -10; c.near = 2; c.far = 80; l.shadow.bias = -.0004; l.shadow.normalBias = .018; l.target.position.set(0, 0, 7.5); this.scene.add(l, l.target); return l; };
     this.key = light(this.q.shadow); this.fill = light(this.q.shadow >> 1); this.fill.castShadow = this.q.shadows > 1; this.back = new THREE.DirectionalLight(0xffffff, .6); this.back.position.set(10, 20, -26); this.scene.add(this.back); this.hemi = new THREE.HemisphereLight(); this.scene.add(this.hemi); this.bodies = {}; this.players = {};
@@ -66,8 +66,8 @@ export class World {
   // Screen position to a point on the goal plane, and back.
   toGoal(nx, ny) { const c = this.camera, p = new THREE.Vector3(nx, ny, .5).unproject(c), o = c.position, d = p.sub(o); if (Math.abs(d.z) < 1e-5) return null; const t = -o.z / d.z; return t > 0 ? [o.x + d.x * t, o.y + d.y * t] : null; }
   toScreen(x, y, z) { const v = new THREE.Vector3(x, y, z).project(this.camera); return [v.x, v.y]; }
-  view(pos, look, fov, roll = 0) {
-    const s = this.shake, t = this.time * 31, c = this.camera; c.position.set(pos[0] + Math.sin(t * 1.3) * s * .05, pos[1] + Math.sin(t * 1.7 + 1) * s * .05, pos[2]); c.lookAt(look[0], look[1], look[2]); if (roll || s) c.rotateZ(roll + Math.sin(t) * s * .008); if (Math.abs(c.fov - fov) > .001) { c.fov = fov; c.updateProjectionMatrix(); } c.updateMatrixWorld();
+  view(pos, look, fov) {
+    const s = this.shake, t = this.time * 31, c = this.camera; c.position.set(pos[0] + Math.sin(t * 1.3) * s * .05, pos[1] + Math.sin(t * 1.7 + 1) * s * .05, pos[2]); c.lookAt(look[0], look[1], look[2]); if (s) c.rotateZ(Math.sin(t) * s * .008); if (Math.abs(c.fov - fov) > .001) { c.fov = fov; c.updateProjectionMatrix(); } c.updateMatrixWorld();
   }
   #ground() {
     const c = this.contacts, b = this.ball.position; c.set(0, b.x, b.y - R, b.z, .34, .6); let i = 1;
@@ -75,6 +75,6 @@ export class World {
   }
   render(dt, real = dt) {
     this.#ground();
-    this.time += dt; this.shake *= Math.exp(-real * 7); this.pitch.uniforms.uTime.value = this.time; this.rainU.t.value += dt; this.stadium.update(real, this.mood); this.#drawTrail(dt); this.post.render(this.scene, this.camera, {dof: this.q.bloom ? this.dof : 0, focus: this.focus, time: this.time});
+    this.time += dt; this.shake *= Math.exp(-real * 7); this.pitch.uniforms.uTime.value = this.time; this.rainU.t.value += dt; this.stadium.update(real, this.mood); this.#drawTrail(dt); this.post.render(this.scene, this.camera, {dof: this.q.bloom ? this.dof : 0, focus: this.focus, front: this.front ?? 1, time: this.time});
   }
 }
